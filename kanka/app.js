@@ -70,7 +70,7 @@ const I18N = {
     'Tema': 'Theme',
     'Başla': 'Start',
     'Veriler yalnız bu cihazda kalır. Sohbetler sunucuya yazılmaz.': 'Data stays on this device only. Chats are not written to a server.',
-    'APK indir · Android (v2.11)': 'Download APK · Android (v2.11)',
+    'APK indir · Android (v2.12)': 'Download APK · Android (v2.12)',
     'Sohbetler': 'Chats',
     'Medya': 'Media',
     'kullanıcı adı yaz': 'type a username',
@@ -98,7 +98,7 @@ const I18N = {
     'Arka planda çalışma izni': 'Background permission',
     'Pil izni ver, bildirimler kesilmesin': 'Allow battery use so alerts keep coming',
     'APK indir': 'Download APK',
-    'Android uygulaması (v2.11)': 'Android app (v2.11)',
+    'Android uygulaması (v2.12)': 'Android app (v2.12)',
     'Paylaş': 'Share',
     'Bağlantıyı arkadaşına gönder': 'Send the link to a friend',
     'Çıkış yap': 'Log out',
@@ -380,7 +380,7 @@ const I18N = {
     'Tema': 'Thème',
     'Başla': 'Commencer',
     'Veriler yalnız bu cihazda kalır. Sohbetler sunucuya yazılmaz.': 'Les données restent sur cet appareil. Les discussions ne sont pas envoyées à un serveur.',
-    'APK indir · Android (v2.11)': "Télécharger l'APK · Android (v2.11)",
+    'APK indir · Android (v2.12)': "Télécharger l'APK · Android (v2.12)",
     'Sohbetler': 'Discussions',
     'Medya': 'Média',
     'kullanıcı adı yaz': 'écrire un pseudo',
@@ -408,7 +408,7 @@ const I18N = {
     'Arka planda çalışma izni': 'Autorisation en arrière-plan',
     'Pil izni ver, bildirimler kesilmesin': 'Autoriser la batterie pour garder les alertes',
     'APK indir': "Télécharger l'APK",
-    'Android uygulaması (v2.11)': 'Application Android (v2.11)',
+    'Android uygulaması (v2.12)': 'Application Android (v2.12)',
     'Paylaş': 'Partager',
     'Bağlantıyı arkadaşına gönder': 'Envoyer le lien à un ami',
     'Çıkış yap': 'Se déconnecter',
@@ -6473,10 +6473,26 @@ async function enablePush() {
 }
 
 /* ---------- giriş ---------- */
+/* APK soğuk açılışta adı adrese ekler: WebView deposu silinse bile kimlik kalsın. */
+function nameFromUrl() {
+  try {
+    return normalizeName(new URLSearchParams(location.search).get('me') || '');
+  } catch (error) {
+    return '';
+  }
+}
+
 function initLogin() {
   const saved = loadProfile();
   const nameInput = $('#name-input');
   watchLanguage();
+
+  // APK'dan gelen ad (yerel depo boşsa geri yükle).
+  const urlName = nameFromUrl();
+  if (urlName && urlName.length >= 3 && !saved.name) {
+    saved.name = urlName;
+    saveProfile({ name: urlName });
+  }
 
   // Kayıt bir kez yapılır: ad varsa doğrudan uygulamaya gir.
   if (saved.name) {
@@ -6484,6 +6500,7 @@ function initLogin() {
     state.theme = saved.theme || 'turkuaz';
     state.lang = LANGS[saved.lang] ? saved.lang : 'tr';
     saveProfile({ name: state.me.name, fp: state.me.fp });
+    rememberNativeName(state.me.name);
     startApp();
     return;
   }
@@ -6512,9 +6529,17 @@ function initLogin() {
 
     state.me = { name, fp: $('#fp').textContent };
     saveProfile({ name, fp: state.me.fp });
+    rememberNativeName(state.me.name);
     startApp();
     consumePendingFeed();
   });
+}
+
+/* Adı APK'ya da söyle: WebView deposu silinse bile kimlik geri gelir. */
+function rememberNativeName(name) {
+  try {
+    if (name && window.Android && window.Android.rememberName) window.Android.rememberName(name);
+  } catch (error) { /* yok */ }
 }
 
 /* Sol bar: Sohbetler (kişiler) ve Tercihler görünümünü değiştir. */
@@ -7150,6 +7175,16 @@ function startApp() {
       if (event.data && event.data.type === 'open-chat') openChatFromLink(event.data.from);
     });
   }
+
+  // Adres çubuğundan me= parametresini kaldır (ad zaten kaydedildi).
+  try {
+    const params = new URLSearchParams(location.search);
+    if (params.get('me')) {
+      params.delete('me');
+      const rest = params.toString();
+      history.replaceState({}, '', location.pathname + (rest ? '?' + rest : ''));
+    }
+  } catch (error) { /* yok */ }
 
   // Paylaş menüsünden gelen link: sosyal akışa ekle.
   let sharedLink = feedLinkFromUrl();
