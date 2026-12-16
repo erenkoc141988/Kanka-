@@ -188,6 +188,17 @@ const I18N = {
     'Örn. Kanka Ali': 'e.g. Kanka Ali',
     'Video linkini yapıştır…': 'Paste video link…',
     'Video linki': 'Video link',
+    'Paylaş': 'Share',
+    'Kanka uygulamasıyla sosyal akışa video linki gönder': 'Send a video link to the social feed via the Kanka app',
+    'Uygulama bulunamadı': 'App not found',
+    'Yapıştır': 'Paste',
+    'Linki yapıştır': 'Paste link',
+    'Uygulamadan paylaş': 'Share from app',
+    'Bu düğme yalnız Kanka uygulamasında çalışır': 'This button works only in the Kanka app',
+    'Önce bir kişiyle sohbet aç': 'Open a chat with someone first',
+    "Instagram'da Paylaş → Bağlantıyı kopyala → Kanka. Video burada sosyal akışa eklenir.": 'In Instagram: Share → Copy link → Kanka. The video is added to the social feed here.',
+    'Panoya erişilemedi. Linki kutuya yapıştır': 'Could not read the clipboard. Paste the link into the box',
+    'Linki yapıştır, kankanla paylaş': 'Paste a link, share it with your friend',
     'Yazmaya başla…': 'Start writing…',
     /* --- bildirimler ve uyarılar --- */
     'Favorilere eklendi': 'Added to favorites',
@@ -486,6 +497,17 @@ const I18N = {
     'Örn. Kanka Ali': 'Ex. Kanka Ali',
     'Video linkini yapıştır…': 'Collez le lien vidéo…',
     'Video linki': 'Lien vidéo',
+    'Paylaş': 'Partager',
+    'Kanka uygulamasıyla sosyal akışa video linki gönder': 'Envoyer un lien vidéo au fil social via l’application Kanka',
+    'Uygulama bulunamadı': 'Application introuvable',
+    'Yapıştır': 'Coller',
+    'Linki yapıştır': 'Coller le lien',
+    'Uygulamadan paylaş': 'Partager depuis l’application',
+    'Bu düğme yalnız Kanka uygulamasında çalışır': 'Ce bouton ne fonctionne que dans l’application Kanka',
+    'Önce bir kişiyle sohbet aç': 'Ouvrez d’abord une discussion',
+    "Instagram'da Paylaş → Bağlantıyı kopyala → Kanka. Video burada sosyal akışa eklenir.": 'Dans Instagram : Partager → Copier le lien → Kanka. La vidéo est ajoutée au fil social ici.',
+    'Panoya erişilemedi. Linki kutuya yapıştır': 'Impossible de lire le presse-papiers. Collez le lien dans la case',
+    'Linki yapıştır, kankanla paylaş': 'Collez un lien, partagez-le avec votre ami',
     'Yazmaya başla…': 'Commencez à écrire…',
     /* --- notifications et alertes --- */
     'Favorilere eklendi': 'Ajouté aux favoris',
@@ -3165,6 +3187,45 @@ function chatFromUrl() {
   } catch (error) {
     return '';
   }
+}
+
+/* APK paylaş menüsünden gelen sosyal akış linki. */
+function feedLinkFromUrl() {
+  try {
+    const link = new URLSearchParams(location.search).get('feed') || '';
+    return /^https?:\/\//i.test(link.trim()) ? link.trim() : '';
+  } catch (error) {
+    return '';
+  }
+}
+
+/* Linki sosyal akışta uygun yere koy, akış sekmesini (ya da ilk sohbeti) aç. */
+function openFeedFromLink(raw) {
+  const link = String(raw || '').trim();
+  if (!/^https?:\/\//i.test(link)) return;
+  const remember = () => {
+    try { sessionStorage.setItem('kanka.pendingFeed', link); } catch (error) { /* yok */ }
+  };
+  if (!state.me || !state.me.name) {
+    remember();
+    return;
+  }
+  if (!state.peerName && state.friends.length) {
+    const visible = state.friends.filter((f) => !isHidden(f));
+    if (visible.length) startChat(visible[0]);
+  }
+  const input = $('#feed-url');
+  if (input) input.value = link;
+  if (!state.peerName) {
+    remember();
+    toast('Önce bir kişiyle sohbet aç');
+    return;
+  }
+  $$('.tab').forEach((t) => t.classList.toggle('active', t.dataset.panel === 'feed'));
+  $$('.panel').forEach((p) => p.classList.toggle('active', p.dataset.panel === 'feed'));
+  if (state.peerName) renderFeed(state.peerName);
+  try { history.replaceState({}, '', location.pathname); } catch (error) { /* yok */ }
+  addFeedLink().catch(() => {});
 }
 
 /* Medya balonu: resim, video veya sesli mesaj. */
@@ -6553,6 +6614,36 @@ function bindAppEvents() {
     renderPeers();
   });
 
+  // Sosyal akış: panodan yapıştır ve APK paylaş menüsünü aç.
+  const pasteBtn = $('#feed-paste-btn');
+  if (pasteBtn) {
+    pasteBtn.addEventListener('click', async () => {
+      const input = $('#feed-url');
+      if (!input) return;
+      try {
+        const text = await navigator.clipboard.readText();
+        if (text && text.trim()) {
+          const match = text.match(/https?:\/\/[^\s<>"']+/i);
+          input.value = match ? match[0] : text.trim();
+          input.focus();
+        }
+      } catch (error) {
+        input.focus();
+        toast('Panoya erişilemedi. Linki kutuya yapıştır');
+      }
+    });
+  }
+  const shareFeedBtn = $('#feed-share-btn');
+  if (shareFeedBtn) {
+    shareFeedBtn.addEventListener('click', () => {
+      if (window.Android && window.Android.shareFeed) {
+        window.Android.shareFeed();
+      } else {
+        toast('Bu düğme yalnız Kanka uygulamasında çalışır');
+      }
+    });
+  }
+
   $$('.tab').forEach((tab) => {
     tab.addEventListener('click', () => {
       $$('.tab').forEach((t) => t.classList.remove('active'));
@@ -6973,6 +7064,13 @@ window.onKankaForeground = () => {
     if (state.peerName) markChatRead(state.peerName);
     if (feedPanelActive() && state.peerName) renderFeed(state.peerName);
     checkWebUpdate();
+    try {
+      const shared = sessionStorage.getItem('kanka.pendingFeed');
+      if (shared) {
+        sessionStorage.removeItem('kanka.pendingFeed');
+        openFeedFromLink(shared);
+      }
+    } catch (error) { /* yok */ }
   }
 };
 window.onKankaBackground = () => {
@@ -6981,6 +7079,11 @@ window.onKankaBackground = () => {
   setAway(true);
   clearFeedMedia();
   releaseCameras();
+};
+
+/* APK paylaş menüsünden paylaşılan video linki geldi. */
+window.onKankaShare = (link) => {
+  openFeedFromLink(String(link || ''));
 };
 
 /* ---------- başlangıç ---------- */
@@ -7010,6 +7113,10 @@ function startApp() {
     });
   }, 800);
 
+  const shareFeedBtn = $('#feed-share-btn');
+  if (shareFeedBtn && !(window.Android && window.Android.shareFeed)) {
+    shareFeedBtn.hidden = true;
+  }
   if (window.matchMedia('(max-width: 900px)').matches) {
     $('#app').classList.add('list-open');
   }
@@ -7031,6 +7138,15 @@ function startApp() {
       if (event.data && event.data.type === 'open-chat') openChatFromLink(event.data.from);
     });
   }
+
+  // Paylaş menüsünden gelen link: sosyal akışa ekle.
+  let sharedLink = feedLinkFromUrl();
+  try {
+    const pendingFeed = sessionStorage.getItem('kanka.pendingFeed');
+    if (!sharedLink && pendingFeed) sharedLink = pendingFeed;
+    sessionStorage.removeItem('kanka.pendingFeed');
+  } catch (error) { /* yok */ }
+  if (sharedLink) openFeedFromLink(sharedLink);
 
   // Bildirim veya bağlantı ile gelindiyse doğrudan o sohbeti aç.
   let linkedChat = chatFromUrl();

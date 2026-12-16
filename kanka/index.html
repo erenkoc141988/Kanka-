@@ -212,7 +212,7 @@
 
         <a class="prefs-item apk-link" href="kanka.apk" download="kanka.apk">
           <span class="prefs-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 11 12 15.5 16.5 11M5 20h14"/></svg></span>
-          <span class="prefs-text"><strong data-i18n="apk">APK indir</strong><small data-i18n="apkSub">Android uygulaması (v2.9)</small></span>
+          <span class="prefs-text"><strong data-i18n="apk">APK indir</strong><small data-i18n="apkSub">Android uygulaması (v2.10)</small></span>
         </a>
 
         <button class="prefs-item" id="share-btn" type="button">
@@ -307,8 +307,13 @@
       <section class="panel" data-panel="feed">
         <form class="feed-add" id="feed-form">
           <input id="feed-url" type="text" inputmode="url" placeholder="Video linkini yapıştır…" autocomplete="off" spellcheck="false" aria-label="Video linki">
+          <button class="btn ghost" type="button" id="feed-paste-btn" aria-label="Linki yapıştır" title="Linki yapıştır">Yapıştır</button>
           <button class="btn primary" type="submit" id="feed-add-btn">Ekle</button>
         </form>
+        <div class="feed-share-row">
+          <button class="btn ghost" type="button" id="feed-share-btn" hidden>Uygulamadan paylaş</button>
+          <small class="feed-share-hint">Instagram'da Paylaş → Bağlantıyı kopyala → Kanka. Video burada sosyal akışa eklenir.</small>
+        </div>
         <div class="feed-sources">
           <span class="feed-chip tiktok">TikTok</span>
           <span class="feed-chip youtube">YouTube</span>
