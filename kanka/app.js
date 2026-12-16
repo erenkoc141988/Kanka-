@@ -1191,6 +1191,17 @@ async function pushWake(friend, envelope) {
   }
 }
 
+/* APK arka plandayken gelen mesajı sistem bildirimi yap (kilit ekranında görünür). */
+function notifyNative(friend, body) {
+  try {
+    if (!window.Android || !window.Android.notify) return;
+    if (isForeground()) return;
+    const profile = friendProfile(friend);
+    const title = (profile && profile.alias) || friend;
+    window.Android.notify(title, String(body || '').slice(0, 300));
+  } catch (error) { /* yok */ }
+}
+
 /* ---------- çevrimiçilik ---------- */
 // Ön planda mıyız? APK'da bu bilgi yerel köprüden gelir; tarayıcıda sekme görünürlüğü.
 function isForeground() {
@@ -1582,6 +1593,7 @@ async function applyIncoming(data) {
       if (reply) record.reply = reply;
       pushMsg(from, record);
       renderMessagesIf(from);
+      notifyNative(from, record.body);
       if (data.id) relaySend(from, { kind: 'ack', id: data.id }, true);
       break;
     }
@@ -1643,6 +1655,7 @@ async function applyIncoming(data) {
       if (noteReply) noteRecord.reply = noteReply;
       pushMsg(from, noteRecord);
       renderMessagesIf(from);
+      notifyNative(from, noteRecord.body);
       break;
     }
 
@@ -4793,9 +4806,9 @@ function refreshNativeStatus() {
     const raw = window.Android.status ? window.Android.status() : null;
     if (!raw) return;
     const data = JSON.parse(raw);
-    if (data.push) box.textContent = 'Arka plan: bildirimler açık (FCM)';
+    if (data.service) box.textContent = 'Arka plan: açık (kilit ekranında bildirim gelir)';
     else if (!data.permission) box.textContent = 'Arka plan: bildirim izni verilmedi';
-    else box.textContent = 'Arka plan: bildirim kaydı bekleniyor';
+    else box.textContent = 'Arka plan: servis bekleniyor';
     box.hidden = false;
   } catch (error) { /* yok */ }
 }
