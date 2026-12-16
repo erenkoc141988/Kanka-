@@ -1,0 +1,5119 @@
+// Kanka — eşler arası sohbet.
+// Mesajlar, istekler ve aramalar yalnız iki cihaz arasında akar.
+// Sinyal sunucusu (PeerJS) sadece eşleri buluşturur; içerik görmez.
+// Geçmiş yalnız bu tarayıcıda saklanır.
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+
+const STORE_KEY = 'kanka.v2';
+
+/* ---------- temalar ---------- */
+const THEMES = [
+  { id: 'turkuaz', label: 'Turkuaz', color: '#0fb3a8' },
+  { id: 'deniz', label: 'Deniz', color: '#0e7fa8' },
+  { id: 'gece', label: 'Gece', color: '#2dd4bf' },
+  { id: 'kum', label: 'Kum', color: '#0d9488' },
+  { id: 'gul', label: 'Gül', color: '#de3d86' },
+  { id: 'leylak', label: 'Leylak', color: '#8b5cf6' },
+  { id: 'kiraz', label: 'Kiraz', color: '#e11d48' },
+  { id: 'seftali', label: 'Şeftali', color: '#f0713a' },
+];
+
+/* ---------- anonim ad ---------- */
+const ADJ = ['mavi', 'sessiz', 'gizli', 'hizli', 'sakin', 'derin', 'parlak', 'yalin', 'serin', 'yumusak'];
+const ANIMAL = ['marti', 'sahin', 'tilki', 'baykus', 'vasak', 'kunduz', 'kirpi', 'yunus', 'geyik', 'kartal'];
+
+const pick = (list) => list[Math.floor(Math.random() * list.length)];
+
+function randomName() {
+  const n = 10 + Math.floor(Math.random() * 89);
+  return `${pick(ADJ)}-${pick(ANIMAL)}-${n}`;
+}
+
+function randomFingerprint() {
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  const hex = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+  return hex.match(/.{4}/g).join(' ');
+}
+
+/* ---------- kalıcı ayar ---------- */
+function loadProfile() {
+  try {
+    return JSON.parse(localStorage.getItem(STORE_KEY)) || {};
+  } catch {
+    return {};
+  }
+}
+function saveProfile(patch) {
+  localStorage.setItem(STORE_KEY, JSON.stringify({ ...loadProfile(), ...patch }));
+}
+
+/* ---------- durum ---------- */
+const state = {
+  me: { name: '', fp: '' },
+  theme: 'turkuaz',
+  peer: null,
+  online: {},
+  lastSeen: {},
+  friends: [],
+  request: null,
+  peerName: null,
+  msgs: {},
+  docs: {},
+  feeds: {},
+  perms: {},
+  profile: { alias: '', photo: '' },
+  profiles: {},
+  favs: [],
+  hidden: [],
+  hiddenOpen: false,
+  chatMenu: null,
+  msgMenu: null,
+  editing: null,
+  reply: null,
+  emojiReply: null,
+  gifReply: null,
+};
+
+/* ---------- arkadaş ve mesaj deposu (yalnız yerel) ---------- */
+const friendsKey = () => `kanka.friends.${state.me.name}`;
+const msgsKey = (friend) => `kanka.msgs.${state.me.name}.${friend}`;
+
+function loadFriends() {
+  try {
+    state.friends = JSON.parse(localStorage.getItem(friendsKey())) || [];
+  } catch {
+    state.friends = [];
+  }
+}
+function saveFriends() {
+  localStorage.setItem(friendsKey(), JSON.stringify(state.friends));
+}
+function isFriend(name) {
+  return state.friends.includes(name);
+}
+function addFriend(name) {
+  if (!name || name === state.me.name || isFriend(name)) return false;
+  state.friends.push(name);
+  saveFriends();
+  renderPeers();
+  // Yeni kişinin çevrimiçi durumunu hemen öğren.
+  heartbeat();
+  // Yeni kişinin anahtarını APK bildirim servisine de ver.
+  friendJwk(name)
+    .then((jwk) => (jwk ? pairKey(name, jwk) : null))
+    .catch(() => {});
+  return true;
+}
+
+/* ---------- favori, gizli sohbet ve PIN ---------- */
+const favsKey = () => `kanka.favs.${state.me.name}`;
+const hiddenKey = () => `kanka.hidden.${state.me.name}`;
+const pinKey = () => `kanka.pin.${state.me.name}`;
+
+function loadLists() {
+  try { state.favs = JSON.parse(localStorage.getItem(favsKey())) || []; } catch (error) { state.favs = []; }
+  try { state.hidden = JSON.parse(localStorage.getItem(hiddenKey())) || []; } catch (error) { state.hidden = []; }
+  if (!Array.isArray(state.favs)) state.favs = [];
+  if (!Array.isArray(state.hidden)) state.hidden = [];
+}
+const isFav = (friend) => state.favs.includes(friend);
+const isHidden = (friend) => state.hidden.includes(friend);
+const saveFavs = () => localStorage.setItem(favsKey(), JSON.stringify(state.favs));
+const saveHidden = () => localStorage.setItem(hiddenKey(), JSON.stringify(state.hidden));
+const hasPin = () => Boolean(localStorage.getItem(pinKey()));
+
+function toggleFav(friend) {
+  if (isFav(friend)) {
+    state.favs = state.favs.filter((f) => f !== friend);
+    toast('Favoriden çıkarıldı');
+  } else {
+    state.favs.push(friend);
+    toast('Favorilere eklendi');
+  }
+  saveFavs();
+  renderPeers();
+}
+
+function hideChat(friend) {
+  if (!isHidden(friend)) {
+    state.hidden.push(friend);
+    saveHidden();
+  }
+  if (state.peerName === friend) {
+    clearFeedMedia();
+    state.peerName = null;
+    $('#convo').hidden = true;
+    $('#empty').hidden = false;
+    syncChatMode();
+  }
+  state.hiddenOpen = false;
+  renderPeers();
+  toast('Sohbet gizlendi');
+}
+
+function unhideChat(friend) {
+  state.hidden = state.hidden.filter((f) => f !== friend);
+  saveHidden();
+  if (state.hidden.length === 0) state.hiddenOpen = false;
+  renderPeers();
+  toast('Gizlilik kaldırıldı');
+}
+
+function pinHash(pin) {
+  return sha256Hex(`kanka-pin|${state.me.name}|${pin}`);
+}
+
+/* ---------- küçük pencereler: sohbet menüsü, mesaj menüsü, PIN ---------- */
+function clearTextSelection() {
+  try {
+    const sel = window.getSelection && window.getSelection();
+    if (sel && sel.removeAllRanges) sel.removeAllRanges();
+  } catch (error) { /* yok */ }
+}
+
+function openChatMenu(friend) {
+  if (!isFriend(friend)) return;
+  clearTextSelection();
+  state.chatMenu = friend;
+  const profile = friendProfile(friend);
+  avatarInto($('#chat-menu-art'), friend, profile);
+  $('#chat-menu-name').textContent = profile.alias || friend;
+  $('#chat-menu-sub').textContent = `${friend} · sohbet`;
+  $('#chat-fav').textContent = isFav(friend) ? '★ Favoriden çıkar' : '☆ Favoriye al';
+  $('#chat-hide').textContent = isHidden(friend) ? 'Gizliliği kaldır' : 'Sohbeti gizle';
+  $('#chat-menu').hidden = false;
+}
+function closeChatMenu() {
+  state.chatMenu = null;
+  $('#chat-menu').hidden = true;
+}
+
+function openMsgMenu(friend, id) {
+  const item = loadMsgs(friend).find((m) => m.id === id);
+  if (!item) return;
+  clearTextSelection();
+  const mine = item.from === state.me.name;
+  state.msgMenu = { friend, id };
+  $('#msg-menu-title').textContent = item.media ? (item.body || 'Medya') : item.body;
+  const list = loadMsgs(friend);
+  $('#msg-menu-text').textContent = mine
+    ? (list.some((m) => m.from === state.me.name && m.id !== id)
+        ? 'Bu mesaj sende. Sadece sen silebilir veya düzeltebilirsin.'
+        : 'Bu mesaj sende.')
+    : 'Bu mesaj karşı taraftan. Yanıtlayabilirsin.';
+  $('#msg-edit').hidden = !mine || Boolean(item.media);
+  $('#msg-delete').hidden = !mine;
+  $('#msg-purge').hidden = !mine;
+  $('#msg-reply').textContent = 'Yanıtla';
+  $('#msg-menu').hidden = false;
+}
+
+function replySnapshot(friend, id) {
+  const item = loadMsgs(friend).find((m) => m.id === id);
+  if (!item) return null;
+  const mine = item.from === state.me.name;
+  const who = mine ? state.me.name : friend;
+  const profile = friendProfile(who);
+  return {
+    id: item.id || '',
+    from: who,
+    name: profile.alias || who,
+    body: item.media ? (item.body || 'Medya') : String(item.body || ''),
+  };
+}
+
+function replyLabel(reply) {
+  const body = reply.body.length > 60 ? `${reply.body.slice(0, 60)}…` : reply.body;
+  return `${reply.name || reply.from}: ${body}`;
+}
+function closeMsgMenu() {
+  state.msgMenu = null;
+  $('#msg-menu').hidden = true;
+}
+
+function startReply(friend, id) {
+  const reply = replySnapshot(friend, id);
+  closeMsgMenu();
+  if (!reply) return;
+  if (state.editing) cancelEdit();
+  state.reply = reply;
+  $('#reply-bar-name').textContent = state.reply.name;
+  $('#reply-bar-body').textContent = state.reply.body;
+  $('#reply-bar').hidden = false;
+  $('#msg-input').focus();
+}
+function cancelReply() {
+  state.reply = null;
+  const bar = $('#reply-bar');
+  if (bar) bar.hidden = true;
+  const body = $('#reply-bar-body');
+  if (body) body.textContent = '';
+}
+
+/* ---------- emoji ve GIF ile yanıt ---------- */
+const EMOJI_REPLIES = ['👍', '❤️', '😂', '😍', '😮', '😢', '😡', '🎉', '👏', '🔥', '💯', '🙏', '😊', '🤔', '😅', '😘', '🥳', '👌', '💪', '🤗', '😎', '😜', '🤣', '🙌'];
+const GIF_REPLIES = [
+  { file: 'gifs/heart.gif', label: 'Kalp' },
+  { file: 'gifs/star.gif', label: 'Yıldız' },
+  { file: 'gifs/haha.gif', label: 'Kahkaha' },
+  { file: 'gifs/ok.gif', label: 'Tamam' },
+  { file: 'gifs/party.gif', label: 'Parti' },
+  { file: 'gifs/wow.gif', label: 'Vay' },
+];
+
+function openEmojiReply() {
+  const menu = state.msgMenu;
+  if (!menu) return;
+  const reply = replySnapshot(menu.friend, menu.id);
+  if (!reply) return;
+  state.emojiReply = { friend: menu.friend, reply };
+  closeMsgMenu();
+  $('#emoji-reply-to').textContent = replyLabel(reply);
+  $('#emoji-modal').hidden = false;
+}
+function closeEmojiModal() {
+  state.emojiReply = null;
+  const modal = $('#emoji-modal');
+  if (modal) modal.hidden = true;
+}
+function sendEmojiReply(emoji) {
+  const ctx = state.emojiReply;
+  closeEmojiModal();
+  if (!ctx || state.peerName !== ctx.friend) return;
+  if (state.editing) cancelEdit();
+  sendMessage(emoji, ctx.reply);
+}
+function openGifReply() {
+  const menu = state.msgMenu;
+  if (!menu) return;
+  const reply = replySnapshot(menu.friend, menu.id);
+  if (!reply) return;
+  state.gifReply = { friend: menu.friend, reply };
+  closeMsgMenu();
+  $('#gif-reply-to').textContent = replyLabel(reply);
+  $('#gif-modal').hidden = false;
+}
+function closeGifModal() {
+  state.gifReply = null;
+  const modal = $('#gif-modal');
+  if (modal) modal.hidden = true;
+}
+async function sendGifReply(src) {
+  const ctx = state.gifReply;
+  closeGifModal();
+  if (!ctx || state.peerName !== ctx.friend) return;
+  if (state.editing) cancelEdit();
+  try {
+    const response = await fetch(src);
+    if (!response.ok) throw new Error('gif');
+    const blob = await response.blob();
+    const data = await blobToDataUrl(blob);
+    state.reply = ctx.reply;
+    await sendMedia(ctx.friend, {
+      id: crypto.randomUUID(),
+      ts: Date.now(),
+      mime: 'image/gif',
+      dur: 0,
+      data,
+      meta: { kind: 'photo', mime: 'image/gif', dur: 0 },
+    }, 'GIF');
+  } catch (error) {
+    state.reply = null;
+    toast('GIF gönderilemedi');
+  }
+}
+
+let pinFlow = null;
+function openPin(flow) {
+  pinFlow = flow;
+  $('#pin-title').textContent = flow.mode === 'create' ? 'PIN oluştur' : flow.mode === 'unlock' ? 'Gizli sohbetler' : 'PIN gir';
+  $('#pin-hint').textContent = flow.hint || '4 rakam gir.';
+  $('#pin-art').textContent = flow.mode === 'create' ? '✚' : '🔒';
+  $('#pin-input').value = '';
+  $('#pin-modal').hidden = false;
+  setTimeout(() => $('#pin-input').focus(), 60);
+}
+function closePin() {
+  pinFlow = null;
+  $('#pin-input').value = '';
+  $('#pin-modal').hidden = true;
+}
+async function submitPin() {
+  if (!pinFlow) return;
+  const pin = $('#pin-input').value.replace(/\D/g, '').slice(0, 4);
+  $('#pin-input').value = pin;
+  if (pin.length !== 4) {
+    $('#pin-hint').textContent = '4 rakam gir.';
+    return;
+  }
+  if (pinFlow.mode === 'create') {
+    if (pinFlow.step === 1) {
+      pinFlow.first = pin;
+      pinFlow.step = 2;
+      $('#pin-hint').textContent = 'Aynı PIN’i tekrar gir.';
+      $('#pin-input').value = '';
+      $('#pin-input').focus();
+      return;
+    }
+    if (pin !== pinFlow.first) {
+      pinFlow.step = 1;
+      pinFlow.first = '';
+      $('#pin-hint').textContent = 'PIN’ler aynı değil. Yeni PIN gir.';
+      $('#pin-input').value = '';
+      $('#pin-input').focus();
+      return;
+    }
+    localStorage.setItem(pinKey(), await pinHash(pin));
+    const run = pinFlow.after;
+    closePin();
+    toast('PIN oluşturuldu');
+    if (run) run();
+    return;
+  }
+  const saved = localStorage.getItem(pinKey());
+  const hash = await pinHash(pin);
+  if (!saved || saved !== hash) {
+    $('#pin-hint').textContent = 'PIN yanlış. Tekrar dene.';
+    $('#pin-input').value = '';
+    $('#pin-input').focus();
+    return;
+  }
+  const run = pinFlow.after;
+  closePin();
+  if (run) run();
+}
+function askHideChat(friend) {
+  const after = () => hideChat(friend);
+  closeChatMenu();
+  if (hasPin()) {
+    openPin({ mode: 'verify', hint: `“${friend}” sohbetini gizlemek için PIN’i gir.`, after });
+  } else {
+    openPin({ mode: 'create', step: 1, hint: 'Sohbeti gizlemek için 4 rakamlı bir PIN belirle.', after });
+  }
+}
+function askShowHidden() {
+  if (state.hiddenOpen) {
+    state.hiddenOpen = false;
+    renderPeers();
+    return;
+  }
+  openPin({
+    mode: 'unlock',
+    hint: 'Gizli sohbetleri görmek için PIN’i gir.',
+    after: () => {
+      state.hiddenOpen = true;
+      renderPeers();
+    },
+  });
+}
+function updateHiddenBtn() {
+  const btn = $('#hidden-btn');
+  if (!btn) return;
+  const count = state.hidden.length;
+  btn.hidden = count === 0;
+  btn.textContent = state.hiddenOpen
+    ? `🔓 Gizli sohbetleri kilitle (${count})`
+    : `🔒 Gizli sohbetler (${count})`;
+}
+function loadMsgs(friend) {
+  if (!state.msgs[friend]) {
+    try {
+      state.msgs[friend] = JSON.parse(localStorage.getItem(msgsKey(friend))) || [];
+    } catch {
+      state.msgs[friend] = [];
+    }
+  }
+  return state.msgs[friend];
+}
+function pushMsg(friend, msg) {
+  const list = loadMsgs(friend);
+  list.push(msg);
+  if (list.length > 500) list.splice(0, list.length - 500);
+  localStorage.setItem(msgsKey(friend), JSON.stringify(list));
+}
+
+/* ---------- profil (görünen ad + fotoğraf) ---------- */
+const cleanAlias = (value) => String(value || '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 24);
+const cleanPhoto = (value) => {
+  const photo = String(value || '');
+  return /^data:image\/[a-z+.-]+;base64,/.test(photo) && photo.length <= 80000 ? photo : '';
+};
+function cleanReply(value) {
+  if (!value || typeof value !== 'object') return null;
+  const body = String(value.body || '').slice(0, 500);
+  const from = normalizeName(value.from || '');
+  if (!body || !from) return null;
+  return {
+    id: String(value.id || '').slice(0, 80),
+    from,
+    name: cleanAlias(value.name) || from,
+    body,
+  };
+}
+function profileKey(friend) {
+  return `kanka.prof.${state.me.name}.${friend}`;
+}
+function loadMyProfile() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(`kanka.profile.${state.me.name}`)) || {};
+    return { alias: cleanAlias(saved.alias), photo: cleanPhoto(saved.photo) };
+  } catch (error) {
+    return { alias: '', photo: '' };
+  }
+}
+function saveMyProfile() {
+  try {
+    localStorage.setItem(`kanka.profile.${state.me.name}`, JSON.stringify(state.profile));
+  } catch (error) { /* yok */ }
+}
+function myProfile() {
+  return { alias: state.profile.alias || '', photo: state.profile.photo || '' };
+}
+function friendProfile(friend) {
+  if (friend === state.me.name) return state.profile;
+  if (!state.profiles[friend]) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(profileKey(friend))) || {};
+      state.profiles[friend] = { alias: cleanAlias(saved.alias), photo: cleanPhoto(saved.photo) };
+    } catch (error) {
+      state.profiles[friend] = { alias: '', photo: '' };
+    }
+  }
+  return state.profiles[friend];
+}
+function setFriendProfile(friend, data) {
+  if (!friend || friend === state.me.name || !data) return;
+  const next = { alias: cleanAlias(data.alias), photo: cleanPhoto(data.photo) };
+  const old = friendProfile(friend);
+  if (old.alias === next.alias && old.photo === next.photo) return;
+  state.profiles[friend] = next;
+  try {
+    localStorage.setItem(profileKey(friend), JSON.stringify(next));
+  } catch (error) { /* yok */ }
+  renderPeers();
+  if (state.peerName === friend) {
+    renderChatHeader();
+    renderMessages(friend);
+  }
+  if (!$('#live').hidden) renderTiles();
+}
+function avatarInto(el, name, profile) {
+  if (!el) return;
+  el.textContent = '';
+  const photo = profile && profile.photo;
+  if (photo) {
+    const img = document.createElement('img');
+    img.src = photo;
+    img.alt = '';
+    el.append(img);
+  } else {
+    el.textContent = initial(name);
+  }
+}
+function renderMe() {
+  const photo = state.profile && state.profile.photo;
+  const rail = $('#rail-user');
+  if (rail) {
+    rail.textContent = '';
+    if (photo) {
+      const img = document.createElement('img');
+      img.src = photo;
+      img.alt = '';
+      rail.append(img);
+    } else {
+      rail.textContent = initial(state.me.name);
+    }
+  }
+  const name = $('#me-name');
+  if (name) {
+    name.textContent = state.profile.alias
+      ? `${state.profile.alias} · ${state.me.name}`
+      : state.me.name;
+  }
+  avatarInto($('#prefs-avatar'), state.me.name, state.profile);
+}
+function shareProfile(friend) {
+  const profile = myProfile();
+  if (!profile.alias && !profile.photo) return;
+  relaySend(friend, { kind: 'profile', ...profile });
+  sendTo(friend, { kind: 'profile', from: state.me.name, ...profile }).catch(() => {});
+}
+function shareProfileAll() {
+  state.friends.forEach((friend) => shareProfile(friend));
+}
+
+/* ---------- medya deposu (IndexedDB): resim, ses ve video burada durur ---------- */
+let mediaDb = null;
+function mediaStore() {
+  if (!mediaDb) {
+    mediaDb = new Promise((resolve, reject) => {
+      const req = indexedDB.open('kanka-media', 1);
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains('media')) req.result.createObjectStore('media');
+        if (!req.result.objectStoreNames.contains('parts')) req.result.createObjectStore('parts');
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+  return mediaDb;
+}
+async function storeGet(store, key) {
+  try {
+    const db = await mediaStore();
+    return await new Promise((resolve) => {
+      const req = db.transaction(store, 'readonly').objectStore(store).get(key);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(undefined);
+    });
+  } catch (error) {
+    return undefined;
+  }
+}
+async function storeSet(store, key, value) {
+  try {
+    const db = await mediaStore();
+    await new Promise((resolve) => {
+      const tx = db.transaction(store, 'readwrite');
+      tx.objectStore(store).put(value, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch (error) { /* yok */ }
+}
+async function storeDel(store, key) {
+  try {
+    const db = await mediaStore();
+    db.transaction(store, 'readwrite').objectStore(store).delete(key);
+  } catch (error) { /* yok */ }
+}
+function dataUrlToBlob(dataUrl) {
+  // Kayıt türü "video/webm;codecs=vp8,opus" gibi virgül içerebilir; bu yüzden
+  // başlığı ilk virgülden değil, ";base64," işaretinden böl.
+  const text = String(dataUrl);
+  const mark = text.indexOf(';base64,');
+  let mime = 'application/octet-stream';
+  let body = '';
+  if (mark > 0) {
+    mime = text.slice(text.startsWith('data:') ? 5 : 0, mark).split(';')[0].trim() || mime;
+    body = text.slice(mark + 8);
+  } else {
+    const comma = text.indexOf(',');
+    const head = comma > 0 ? text.slice(0, comma).replace(/^data:/, '') : '';
+    mime = head.split(';')[0].trim() || mime;
+    body = comma > 0 ? text.slice(comma + 1) : '';
+  }
+  const bin = atob(body);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: mime });
+}
+function blobToDataUrl(blob) {
+  // Codec ekini at: "data:video/webm;base64,..." biçiminde temiz bir adres üret.
+  const mime = String(blob.type || 'application/octet-stream').split(';')[0].trim() || 'application/octet-stream';
+  const clean = blob.type === mime ? blob : new Blob([blob], { type: mime });
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(clean);
+  });
+}
+const mediaUrls = new Map();
+async function mediaUrl(id) {
+  if (mediaUrls.has(id)) return mediaUrls.get(id);
+  const data = await storeGet('media', id);
+  if (!data) return null;
+  try {
+    const url = URL.createObjectURL(dataUrlToBlob(data));
+    mediaUrls.set(id, url);
+    return url;
+  } catch (error) {
+    return null;
+  }
+}
+const secs = (value) => {
+  const s = Math.max(0, Math.round(Number(value) || 0));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+
+/* ---------- yardımcılar ---------- */
+const initial = (name) => (name || '?').trim().charAt(0);
+const clock = (ts) => new Date(ts).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+
+function toast(text) {
+  const el = $('#toast');
+  el.textContent = text;
+  el.hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => (el.hidden = true), 2100);
+}
+
+function normalizeName(raw) {
+  return (raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/ğ/g, 'g').replace(/ü/g, 'u').replace(/ş/g, 's')
+    .replace(/ı/g, 'i').replace(/ö/g, 'o').replace(/ç/g, 'c')
+    .replace(/\s+/g, '-')
+    .replace(/[^a-z0-9-]/g, '')
+    .slice(0, 24);
+}
+
+async function sha256Hex(text) {
+  const data = new TextEncoder().encode(text);
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/* Adres: kullanıcı adının özeti. Sunucuya kayıt yok, ad doğrudan adres olur. */
+async function addressOf(name) {
+  const hex = await sha256Hex('kanka:' + normalizeName(name));
+  return 'knk-' + hex.slice(0, 24);
+}
+
+/* ---------- uçtan uca şifreli kuyruk ---------- */
+// Sunucu yalnız genel anahtarı, son görülme saatini ve şifreli kutuyu tutar.
+// Mesaj anahtarı cihazlarda kalır; sunucu içeriği okuyamaz.
+const API = { key: '/api/key', presence: '/api/presence', relay: '/api/relay' }; // sadece eski sürüm uyumu; yeni akış eş ağı (DHT)
+// Eş ağı (Jami modeli): kayıtlar eşlerde tutulur. Eski sunucu kuyruğu silindi.
+// Jami modeli: kayıtlar eşlerin (taşıyıcının) şifreli kutularında tutulur.
+// İstek sınırı yoktur; düğüm içeriği okuyamaz. Eski /api/relay kuyruğu kullanılmaz.
+/* ---------- eşler arası şifreleme (ECDH + AES-GCM) ---------- */
+// Mesaj anahtarı cihazlarda kalır. Sunucu yalnız şifreli kutuyu taşır, içeriği okuyamaz.
+const b64 = (bytes) => {
+  const arr = new Uint8Array(bytes);
+  let text = '';
+  for (let i = 0; i < arr.length; i += 0x8000) {
+    text += String.fromCharCode.apply(null, arr.subarray(i, i + 0x8000));
+  }
+  return btoa(text);
+};
+const unb64 = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+let myKeys = null;
+const pairKeys = new Map();
+
+async function loadKeys() {
+  if (myKeys) return myKeys;
+  try {
+    const saved = JSON.parse(localStorage.getItem(`kanka.keys.${state.me.name}`));
+    if (saved && saved.priv && saved.pub) {
+      myKeys = saved;
+      return myKeys;
+    }
+  } catch (error) { /* yok */ }
+  const pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+  const priv = await crypto.subtle.exportKey('jwk', pair.privateKey);
+  const pub = await crypto.subtle.exportKey('jwk', pair.publicKey);
+  myKeys = { priv, pub };
+  localStorage.setItem(`kanka.keys.${state.me.name}`, JSON.stringify(myKeys));
+  return myKeys;
+}
+
+async function pairKey(friend, jwk) {
+  const cacheKey = `${friend}|${jwk.x || ''}|${jwk.y || ''}`;
+  if (pairKeys.has(cacheKey)) return pairKeys.get(cacheKey);
+  const { priv } = await loadKeys();
+  const mine = await crypto.subtle.importKey('jwk', priv, { name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
+  const theirs = await crypto.subtle.importKey('jwk', jwk, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+  const bits = await crypto.subtle.deriveBits({ name: 'ECDH', public: theirs }, mine, 256);
+  const base = await crypto.subtle.importKey('raw', bits, 'HKDF', false, ['deriveKey']);
+  const info = new TextEncoder().encode([state.me.name, friend].sort().join('|'));
+  const key = await crypto.subtle.deriveKey(
+    { name: 'HKDF', hash: 'SHA-256', salt: new TextEncoder().encode('kanka-v1'), info },
+    base,
+    { name: 'AES-GCM', length: 256 },
+    true,
+    ['encrypt', 'decrypt'],
+  );
+  pairKeys.set(cacheKey, key);
+  pushNativeKey(friend, key);
+  return key;
+}
+
+/* APK içindeki bildirim servisine arkadaş anahtarını verir. Tarayıcıda sessizce geçer. */
+async function pushNativeKey(friend, key) {
+  try {
+    if (!window.Android || !window.Android.saveKey) return;
+    const raw = await crypto.subtle.exportKey('raw', key);
+    window.Android.saveKey(friend, b64(raw));
+  } catch (error) { /* APK yok ya da dışa aktarılamadı */ }
+}
+
+async function encryptPayload(friend, payload, fresh = false) {
+  const jwk = await friendJwk(friend, fresh);
+  if (!jwk) return null;
+  const key = await pairKey(friend, jwk);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const raw = new TextEncoder().encode(JSON.stringify(payload));
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, raw);
+  const { pub } = await loadKeys();
+  const envelope = { v: 1, from: state.me.name, pub, iv: b64(iv), ct: b64(ct) };
+  // Arkadaşlık isteği anahtar değişse bile görünsün: kim olduğu açık alanda durur.
+  if (payload.kind === 'friend-request') {
+    envelope.k = 'friend-request';
+    envelope.req = { alias: payload.alias || '', photo: payload.photo || '' };
+  }
+  return envelope;
+}
+
+async function decryptPayload(envelope) {
+  if (!envelope || !envelope.pub || !envelope.from) return null;
+  const key = await pairKey(envelope.from, envelope.pub);
+  const raw = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(envelope.iv) }, key, unb64(envelope.ct));
+  return JSON.parse(new TextDecoder().decode(raw));
+}
+
+/* Ağ isteği sonsuza kadar beklemesin: düğme kilitli kalmasın. */
+async function fetchTimeout(url, options = {}, ms = 12000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/* Görülen kutu kimlikleri (tekrar işlemeyi önler). */
+function seenStore() {
+  try {
+    return JSON.parse(localStorage.getItem(`kanka.seen.${state.me.name}`)) || [];
+  } catch (error) {
+    return [];
+  }
+}
+function isSeen(id) {
+  return Boolean(id) && seenStore().includes(id);
+}
+function remember(id) {
+  if (!id) return;
+  const list = seenStore();
+  if (list.includes(id)) return;
+  list.push(id);
+  localStorage.setItem(`kanka.seen.${state.me.name}`, JSON.stringify(list.slice(-400)));
+}
+
+function markDelivered(friend, id) {
+  if (!id) return;
+  const list = loadMsgs(friend);
+  let changed = false;
+  list.forEach((msg) => {
+    if (msg.id === id && !msg.delivered) {
+      msg.delivered = true;
+      msg.failed = false;
+      changed = true;
+    }
+  });
+  if (!changed) return;
+  localStorage.setItem(msgsKey(friend), JSON.stringify(list));
+  if (state.peerName === friend) renderMessages(friend);
+}
+
+/* Karşı taraf mesajı gördü: kendi mesajımı okundu işaretle. */
+function markRead(friend, ids) {
+  if (!Array.isArray(ids) || !ids.length) return;
+  const set = new Set(ids.slice(0, 500).map((id) => String(id)));
+  const list = loadMsgs(friend);
+  let changed = false;
+  list.forEach((msg) => {
+    if (msg.from === state.me.name && set.has(msg.id) && (!msg.read || !msg.delivered)) {
+      msg.read = true;
+      msg.delivered = true;
+      msg.failed = false;
+      changed = true;
+    }
+  });
+  if (!changed) return;
+  localStorage.setItem(msgsKey(friend), JSON.stringify(list));
+  if (state.peerName === friend) renderMessages(friend);
+}
+
+/* Sohbet açıkken görünen karşı mesajlar için okundu bilgisi gönder. */
+function markChatRead(friend) {
+  if (!friend || state.peerName !== friend) return;
+  if (!isForeground()) return;
+  const convo = $('#convo');
+  if (!convo || convo.hidden) return;
+  const chatPanel = document.querySelector('.panel[data-panel="chat"]');
+  if (!chatPanel || !chatPanel.classList.contains('active')) return;
+  const list = loadMsgs(friend);
+  const ids = [];
+  list.forEach((m) => {
+    if (m.from !== state.me.name && m.id && !m.readSent) {
+      m.readSent = true;
+      ids.push(m.id);
+    }
+  });
+  if (!ids.length) return;
+  localStorage.setItem(msgsKey(friend), JSON.stringify(list));
+  const reset = () => {
+    const current = loadMsgs(friend);
+    const set = new Set(ids);
+    current.forEach((m) => { if (set.has(m.id)) m.readSent = false; });
+    localStorage.setItem(msgsKey(friend), JSON.stringify(current));
+  };
+  relaySend(friend, { kind: 'read', ids }, true).then((ok) => {
+    if (!ok) reset();
+  }).catch(reset);
+}
+
+const NET_HOST = (window.KankaDht && window.KankaDht.cfg) ? window.KankaDht.cfg().relay : 'https://relay.kanka.app';
+const DHT = window.KankaDht;
+const DHT_KEY = (name) => 'kanka.jami.' + name;
+const SLOT_WINDOW = 64;      // bir gönderen için önceden açılan kutu adedi
+const SLOT_LOW = 16;         // bu sayının altına inince sahibi pencereyi büyütür
+const OUT_HOLD = 80;         // yollanan ama alıcıya ulaşmamış seans kaydı sınırı
+let peerReady = false;
+
+function loadPeer() {
+  const me = state.me;
+  try {
+    const saved = JSON.parse(localStorage.getItem(DHT_KEY(me.name)) || 'null');
+    if (saved && saved.entity && saved.listKey) {
+      me.entity = saved.entity;
+      me.session = saved.session;
+      me.listKey = saved.listKey;
+      me.inbox = saved.inbox || [];
+      me.slots = saved.slots || {};
+      me.slotNext = saved.slotNext || {};
+      me.slotTop = saved.slotTop || {};
+      me.delivered = saved.delivered || [];
+    }
+  } catch (error) { /* yok */ }
+  me.inbox = me.inbox || [];
+  me.slots = me.slots || {};
+  me.slotNext = me.slotNext || {};
+  me.slotTop = me.slotTop || {};
+  me.delivered = me.delivered || [];
+}
+
+function savePeer() {
+  const me = state.me;
+  if (!me.entity || !me.listKey) return;
+  localStorage.setItem(DHT_KEY(me.name), JSON.stringify({
+    entity: me.entity, session: me.session, listKey: me.listKey, inbox: me.inbox,
+    slots: me.slots, slotNext: me.slotNext, slotTop: me.slotTop,
+    delivered: me.delivered.slice(-800),
+  }));
+}
+
+/* İlk açılış: kimlik (kasa), liste anahtarı, şifreli oturum. */
+async function ensureIdentity() {
+  const me = state.me;
+  if (!me || !me.name) return false;
+  loadPeer();
+  if (me.entity && me.listKey) return true;
+  const keys = await loadKeys();
+  me.pub = keys.pub;
+  me.entity = await DHT.hex(`kanka.entity|${me.name}|${me.pub.x}|${me.pub.y}`);
+  me.listKey = me.listKey || await DHT.newListKey();
+  me.session = me.session || DHT.toB64(crypto.getRandomValues(new Uint8Array(32)));
+  me.listKey.entity = me.entity;
+  savePeer();
+  try {
+    await DHT.writeDir(me.name, me.entity, me.pub, await DHT.hex(`kanka.dir|${me.name}|${me.entity}`));
+    await DHT.writeList(me, me.inbox, 0);
+  } catch (error) { /* ağ yoksa sonraki turda */ }
+  savePeer();
+  return true;
+}
+
+async function publishKey() {
+  const ok = await ensureIdentity();
+  if (ok) await identityTick();
+  return ok;
+}
+
+/* Kasa bekçisi: açık anahtarı ve listeyi yayınlar. */
+let identityAt = 0;
+async function identityTick() {
+  const me = state.me;
+  if (!me.entity || Date.now() - identityAt < 30000) return;
+  identityAt = Date.now();
+  try {
+    const dir = await DHT.readDir(me.name);
+    if (!dir || dir.entity !== me.entity) {
+      await DHT.writeDir(me.name, me.entity, me.pub, await DHT.hex(`kanka.dir|${me.name}|${me.entity}`));
+    }
+    const list = await DHT.readList(me.entity);
+    if (!list || !list.ok) await DHT.writeList(me, me.inbox, 0);
+  } catch (error) { /* sonraki tur */ }
+}
+
+/* Halka açık kimlik: ad -> kasa kaydı (yoksa taşıyıcıdaki seans kayıtlarından bulunur). */
+async function publicIdentity(friend) {
+  const dir = await DHT.readDir(friend);
+  if (dir && dir.pub && dir.pub.x) return dir;
+  return null;
+}
+
+const pubCache = new Map();
+async function friendJwk(friend, fresh = false) {
+  if (pubCache.has(friend) && !fresh) return pubCache.get(friend);
+  const dir = await publicIdentity(friend);
+  if (!dir) return null;
+  pubCache.set(friend, dir.pub);
+  return dir.pub;
+}
+
+/* Kime yazıyorum: kişinin açık anahtarı. Anahtar listesi kişinin listesinde durur. */
+async function pairFor(friend) {
+  const jwk = await friendJwk(friend, false);
+  if (!jwk) return null;
+  const key = await pairKey(friend, jwk);
+  return { jwk, key };
+}
+
+/* Yeni kutu adresi: alıcının listesindeki "benim kutum" yerinden ilerler. */
+async function reserveSlot(friend) {
+  const me = state.me;
+  const dir = await publicIdentity(friend);
+  if (!dir) return null;
+  const list = await DHT.readList(dir.entity);
+  if (!list || !list.ok) return null;
+  const who = me.entity;
+  let top = Number(me.slotTop[friend] || 0);
+  let next = Number(me.slotNext[friend] || 0);
+  if (next >= top) {
+    top += SLOT_WINDOW;
+    me.slotTop[friend] = top;
+  }
+  // Gönderen: sahibin listesine bu kutuyu yaz. Liste sahibin imzasıyla güncellenir.
+  me.slotNext[friend] = next + 1;
+  savePeer();
+  return { who, slot: next, listOff: list.off || 0, top };
+}
+
+/* Kutu: zarf eş ağına (ve taşıyıcıya) yazılır; seans kaydı alıcıya bırakılır. */
+async function postBox(friend, id, blob) {
+  const me = state.me;
+  const target = await publicIdentity(friend);
+  if (!target) return false;
+  const envelope = JSON.parse(blob);
+  // Kutu, alıcının adı + açık anahtarıyla kilitlenir. Gönderen bu hattı açar.
+  me.line = me.line || await DHT.hex(`kanka.owner|${me.pub.x}|${me.pub.y}`);
+  return Boolean(await DHT.deliver(me, friend, target.pub, id, envelope));
+}
+
+async function handleIncoming(id, from, blob) {
+  let envelope = null;
+  try { envelope = JSON.parse(blob); } catch (error) { return; }
+  if (envelope && envelope.p) {
+    await collectPart({ id, from, blob }, envelope);
+    return;
+  }
+  if (envelope && envelope.k === 'friend-request' && envelope.from === from) {
+    applyIncoming({ kind: 'friend-request', from, alias: envelope.req && envelope.req.alias, photo: envelope.req && envelope.req.photo, id });
+    return;
+  }
+  let payload = null;
+  try { payload = await decryptPayload(envelope); } catch (error) { /* açılamadı */ }
+  if (!payload || payload.from !== from) return;
+  applyIncoming(payload);
+}
+
+/* Hazır şifreli kutuyu gönder: medya parçaları bu yoldan geçer. */
+async function postBlob(friend, id, blob) {
+  try {
+    return await postBox(friend, id, blob);
+  } catch (error) {
+    return false;
+  }
+}
+
+/* Şifreli kutuyu eş ağına bırak: karşı taraf açınca alır. */
+async function relaySend(friend, payload, silent, fresh = false) {
+  const item = {
+    ...payload,
+    from: state.me.name,
+    ts: payload.ts || Date.now(),
+    id: payload.id || crypto.randomUUID(),
+  };
+  const envelope = await encryptPayload(friend, item, fresh);
+  if (!envelope) return false;
+  return postBox(friend, item.id, JSON.stringify(envelope));
+}
+
+/* ---------- çevrimiçilik ---------- */
+// Ön planda mıyız? APK'da bu bilgi yerel köprüden gelir; tarayıcıda sekme görünürlüğü.
+function isForeground() {
+  const nativeLife = Boolean(window.Android && window.Android.lifecycle && window.Android.lifecycle());
+  if (nativeLife) return !state.appBackground;
+  return document.visibilityState === 'visible';
+}
+
+function lastSeenLabel(friend) {
+  const ts = Number(state.lastSeen[friend]) || 0;
+  if (!ts) return 'çevrimdışı';
+  const day = new Date(ts);
+  const now = new Date();
+  const time = clock(ts);
+  if (day.toDateString() === now.toDateString()) return `son görülme ${time}`;
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (day.toDateString() === yesterday.toDateString()) return `son görülme dün ${time}`;
+  const dd = String(day.getDate()).padStart(2, '0');
+  const mm = String(day.getMonth() + 1).padStart(2, '0');
+  return `son görülme ${dd}.${mm} ${time}`;
+}
+
+function presenceLabel(friend) {
+  return state.online[friend] ? 'çevrimiçi' : lastSeenLabel(friend);
+}
+
+/* Çevrimiçilik: ilan yok. Kişi çevrimiçiyse doğrudan bağlantıdan (peer) haber gelir. */
+function applyPresence(data) {
+  if (!data || !data.seen) return;
+  const now = data.now || Date.now();
+  const away = data.away || {};
+  let changed = false;
+  state.friends.forEach((friend) => {
+    const before = presenceLabel(friend);
+    const seen = Number(data.seen[friend]) || 0;
+    const online = Boolean(seen && now - seen < 95000 && !away[friend]);
+    state.online[friend] = online;
+    if (seen) state.lastSeen[friend] = seen;
+    if (presenceLabel(friend) !== before) changed = true;
+  });
+  if (changed) {
+    renderPeers();
+    updatePeerSub();
+  }
+}
+async function refreshPresence() { /* eş ağında sunucu çevrimiçilik tutmaz */ }
+async function heartbeat() { /* eş ağında sunucu çevrimiçilik tutmaz */ }
+function setAway(away) { /* eş ağında sunucu çevrimiçilik tutmaz */ }
+
+/* Gelen kutuyu boşalt: yalnız sahibi olduğum listeyi oku (sunucu yolu). */
+let pollBusy = false;
+async function pollPeer() {
+  if (pollBusy || !state.me || !state.me.name) return 200;
+  pollBusy = true;
+  try {
+    const me = state.me;
+    if (!me.entity) { await ensureIdentity(); return 200; }
+    // Kendi adıma açılmış gönderen hatlarını oku; kutuları aç ve uygula.
+    const lines = await DHT.linesFor(me);
+    for (const line of lines) {
+      // Görülmüş kutuları yeniden indirme: günlük istek hakkı boşa gitmesin.
+      const fresh = line.cids.filter((cid) => !isSeen(cid));
+      if (!fresh.length) continue;
+      const boxes = await DHT.readLine(me, { ...line, cids: fresh });
+      for (const item of boxes) {
+        if (isSeen(item.cid)) continue;
+        remember(item.cid);
+        await handleIncoming(item.cid, item.envelope.from, JSON.stringify(item.envelope));
+      }
+    }
+    if (DHT.down) return 429;
+    return 200;
+  } catch (error) {
+    return 429;
+  } finally {
+    pollBusy = false;
+  }
+}
+
+async function pollRelay(wait = false) {
+  const status = await pollPeer();
+  await identityTick();
+  return status;
+}
+
+/* Eş ağı döngüsü: kısa bekleme, saygılı aralık (istek sınırı yok ama boşuna yük yok). */
+async function relayLoop() {
+  if (relayLoopRunning) return;
+  relayLoopRunning = true;
+  while (state.me && state.me.name) {
+    let pause = 2500;
+    try {
+      const status = await pollRelay(true);
+      if (status === 200) pause = isForeground() ? 12000 : 60000;
+      else pause = DHT.down ? 90000 : 30000; // taşıyıcı yoksa az yokla, bağlantı gelince sıklaş
+    } catch (error) {
+      pause = 15000;
+    }
+    await new Promise((done) => setTimeout(done, pause));
+  }
+  relayLoopRunning = false;
+}
+
+function startRelay() {
+  ensureIdentity().catch(() => {});
+  relayLoop();
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      clearFeedMedia();
+      if (state.hiddenOpen) {
+        state.hiddenOpen = false;
+        renderPeers();
+      }
+      return;
+    }
+    pollRelay(false).catch(() => {});
+    if (feedPanelActive() && state.peerName) renderFeed(state.peerName);
+  });
+}
+
+/* Medya parçalarını topla; hepsi gelince şifreyi çöz. */
+async function collectPart(row, envelope) {
+  remember(row.id);
+  const mid = String(envelope.mid || '');
+  const total = Number(envelope.n) || 0;
+  const index = Number(envelope.p) - 1;
+  if (!mid || total < 1 || index < 0 || index >= total) return;
+
+  const record = (await storeGet('parts', mid)) || { n: total, list: [] };
+  record.n = total;
+  record.list[index] = String(envelope.ct || '');
+  let got = 0;
+  for (let i = 0; i < total; i++) {
+    if (record.list[i]) got++;
+  }
+  if (got < total) {
+    await storeSet('parts', mid, record);
+    return;
+  }
+  await storeDel('parts', mid);
+
+  let payload = null;
+  try {
+    payload = await decryptPayload({
+      v: 1, from: envelope.from, pub: envelope.pub, iv: envelope.iv, ct: record.list.join(''),
+    });
+  } catch (error) { /* açılamadı */ }
+  if (!payload || payload.from !== envelope.from) return;
+  applyIncoming(payload);
+}
+
+function renderChatHeader() {
+  const friend = state.peerName;
+  if (!friend) return;
+  const profile = friendProfile(friend);
+  const online = Boolean(state.online[friend]);
+  $('#peer-name').textContent = profile.alias || friend;
+  const sub = $('#peer-sub');
+  sub.textContent = online ? 'çevrimiçi' : lastSeenLabel(friend);
+  sub.classList.toggle('online', online);
+}
+
+function updatePeerSub() {
+  if (!state.peerName) return;
+  renderChatHeader();
+}
+
+function renderMessagesIf(friend) {
+  if (state.peerName === friend) {
+    renderMessages(friend);
+    return;
+  }
+  renderPeers();
+  if (isHidden(friend) && !state.hiddenOpen) toast('Gizli sohbette yeni mesaj');
+  else toast(`${friend}: yeni mesaj`);
+}
+
+function refreshMessagesIf(friend) {
+  if (state.peerName === friend) {
+    renderMessages(friend);
+    return;
+  }
+  renderPeers();
+}
+
+/* ---------- tema ---------- */
+function applyTheme(id) {
+  state.theme = id;
+  document.documentElement.dataset.theme = id;
+  $$('.swatch').forEach((b) => (b.dataset.active = String(b.dataset.theme === id)));
+  saveProfile({ theme: id });
+}
+
+function renderSwatches(target) {
+  target.innerHTML = '';
+  THEMES.forEach((t) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'swatch';
+    b.dataset.theme = t.id;
+    b.title = t.label;
+    b.setAttribute('aria-label', `Tema: ${t.label}`);
+    b.style.background = t.color;
+    b.addEventListener('click', () => applyTheme(t.id));
+    target.append(b);
+  });
+}
+
+/* ---------- ağ: PeerJS ---------- */
+const PEER_OPTIONS = {
+  debug: 1,
+  config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] },
+};
+
+function setNet(text, ok = true) {
+  const el = $('#net-state');
+  el.textContent = text;
+  el.style.opacity = ok ? '1' : '.6';
+}
+
+async function startPeer() {
+  if (state.peer) {
+    try { state.peer.destroy(); } catch (error) { /* yok */ }
+    state.peer = null;
+  }
+
+  setNet('bağlanıyor…');
+  const address = await addressOf(state.me.name);
+  const peer = new Peer(address, PEER_OPTIONS);
+  state.peer = peer;
+
+  peer.on('open', () => {
+    setNet('çevrimiçi');
+    heartbeat();
+  });
+
+  peer.on('error', (error) => {
+    if (error.type === 'unavailable-id') {
+      nameTaken();
+      return;
+    }
+    if (error.type === 'peer-unavailable') return; // karşı taraf çevrimdışı
+    setNet('bağlantı hatası', false);
+  });
+
+  peer.on('connection', (conn) => {
+    conn.on('data', (data) => handleData(conn, data));
+  });
+}
+
+function nameTaken() {
+  setNet('ad kullanımda', false);
+  try { state.peer.destroy(); } catch (error) { /* yok */ }
+  state.peer = null;
+
+  $('#app').hidden = true;
+  $('#login').hidden = false;
+  $('#login-hint').textContent =
+    'Bu kullanıcı adı şu an başka bir cihazda açık. Başka bir ad seçin.';
+  $('#name-input').focus();
+}
+
+/* Bağlantı kur. Karşı taraf çevrimdışıysa hata verir. */
+function connectTo(name, timeoutMs = 8000) {
+  return new Promise((resolve, reject) => {
+    addressOf(name).then((address) => {
+      const peer = state.peer;
+      if (!peer) {
+        reject(new Error('offline'));
+        return;
+      }
+
+      let done = false;
+      const finish = (error, conn) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        peer.off('error', onPeerError);
+        if (error) reject(error);
+        else resolve(conn);
+      };
+
+      const onPeerError = (error) => {
+        if (error.type === 'peer-unavailable') finish(new Error('offline'));
+      };
+      const timer = setTimeout(() => finish(new Error('offline')), timeoutMs);
+
+      peer.on('error', onPeerError);
+
+      let conn;
+      try {
+        conn = peer.connect(address, { reliable: true });
+      } catch (error) {
+        finish(new Error('offline'));
+        return;
+      }
+      conn.on('open', () => finish(null, conn));
+      conn.on('error', () => finish(new Error('offline')));
+    }).catch(() => reject(new Error('offline')));
+  });
+}
+
+/* Tek seferlik gönderim. Bağlantı açılır, veri gider, kapanır. */
+async function sendTo(name, payload) {
+  try {
+    const conn = await connectTo(name, 7000);
+    conn.send(payload);
+    setTimeout(() => { try { conn.close(); } catch (error) { /* yok */ } }, 1200);
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
+/* Gelen veriler (doğrudan bağlantı) */
+function handleData(conn, data) {
+  if (!data || typeof data !== 'object') return;
+  const from = normalizeName(data.from || '');
+  if (from && from !== state.me.name) {
+    state.online[from] = true;
+    state.lastSeen[from] = Date.now();
+    renderPeers();
+    updatePeerSub();
+  }
+  applyIncoming(data);
+}
+
+function markOnline(name) {
+  state.lastSeen[name] = Date.now();
+  if (state.online[name] === true) return;
+  state.online[name] = true;
+  renderPeers();
+}
+
+/* Gelen veriler (kuyruktan veya doğrudan) */
+async function applyIncoming(data) {
+  if (!data || typeof data !== 'object') return;
+  const from = normalizeName(data.from || '');
+  if (!from) return;
+
+  // Aynı paket iki yoldan gelebilir: bir kez işle.
+  if (data.id) {
+    if (isSeen(data.id)) return;
+    remember(data.id);
+  }
+
+  switch (data.kind) {
+    case 'msg': {
+      markOnline(from);
+      if (!isFriend(from) || !data.body) return;
+      const record = {
+        from,
+        body: String(data.body).slice(0, 4000),
+        ts: Number(data.ts) || Date.now(),
+        id: data.id || '',
+        delivered: true,
+      };
+      const reply = cleanReply(data.reply);
+      if (reply) record.reply = reply;
+      pushMsg(from, record);
+      renderMessagesIf(from);
+      if (data.id) relaySend(from, { kind: 'ack', id: data.id }, true);
+      break;
+    }
+
+    // Yazdığı mesajı düzeltti: metni güncelle.
+    case 'msg-edit': {
+      if (!isFriend(from) || !data.mid) break;
+      const list = loadMsgs(from);
+      const item = list.find((m) => m.id === data.mid && m.from === from && !m.media);
+      if (!item) break;
+      item.body = String(data.body || '').slice(0, 4000);
+      item.edited = true;
+      localStorage.setItem(msgsKey(from), JSON.stringify(list));
+      refreshMessagesIf(from);
+      break;
+    }
+
+    // Karşı taraf bir mesajını sildi.
+    case 'msg-delete': {
+      if (!isFriend(from) || !data.mid) break;
+      const list = loadMsgs(from);
+      const item = list.find((m) => m.id === data.mid && m.from === from);
+      if (!item) break;
+      const rest = list.filter((m) => m.id !== data.mid);
+      localStorage.setItem(msgsKey(from), JSON.stringify(rest));
+      state.msgs[from] = rest;
+      if (item.media) storeDel('media', item.id);
+      refreshMessagesIf(from);
+      break;
+    }
+
+    // Karşı taraf tüm mesajlarını sildi.
+    case 'msg-purge': {
+      if (!isFriend(from)) break;
+      const list = loadMsgs(from);
+      const mine = list.filter((m) => m.from === from);
+      if (!mine.length) break;
+      const rest = list.filter((m) => m.from !== from);
+      localStorage.setItem(msgsKey(from), JSON.stringify(rest));
+      state.msgs[from] = rest;
+      mine.forEach((m) => { if (m.media) storeDel('media', m.id); });
+      refreshMessagesIf(from);
+      break;
+    }
+
+    // Küçük haber satırı: bildirimde görünür, sohbette yer tutar.
+    case 'media-note': {
+      if (!isFriend(from) || !data.mid) break;
+      markOnline(from);
+      if (loadMsgs(from).some((m) => m.id === data.mid)) break;
+      const noteRecord = {
+        from,
+        body: String(data.note || 'Medya'),
+        ts: Number(data.ts) || Date.now(),
+        id: data.mid,
+        pending: true,
+      };
+      const noteReply = cleanReply(data.reply);
+      if (noteReply) noteRecord.reply = noteReply;
+      pushMsg(from, noteRecord);
+      renderMessagesIf(from);
+      break;
+    }
+
+    // Asıl medya: şifresi çözüldü, veriyi cihazda sakla ve mesajı tamamla.
+    case 'media': {
+      if (!isFriend(from) || !data.id || !data.data) break;
+      markOnline(from);
+      const mime = String(data.mime || '');
+      const kind = mime.startsWith('video/') ? 'video' : mime.startsWith('audio/') ? 'audio' : 'photo';
+      const dur = Number(data.dur) || 0;
+      const label = kind === 'photo'
+        ? '📷 Fotoğraf'
+        : kind === 'video' ? `🎥 Video (${secs(dur)})` : `🎤 Sesli mesaj (${secs(dur)})`;
+      await storeSet('media', data.id, String(data.data));
+      const list = loadMsgs(from);
+      const record = {
+        from,
+        body: label,
+        ts: Number(data.ts) || Date.now(),
+        id: data.id,
+        delivered: true,
+        media: { kind, mime, dur },
+      };
+      const mediaReply = cleanReply(data.reply);
+      if (mediaReply) record.reply = mediaReply;
+      const existing = list.find((m) => m.id === data.id);
+      if (existing) {
+        if (!record.reply && existing.reply) record.reply = existing.reply;
+        Object.assign(existing, record);
+        delete existing.pending;
+        localStorage.setItem(msgsKey(from), JSON.stringify(list));
+      } else {
+        pushMsg(from, record);
+      }
+      renderMessagesIf(from);
+      relaySend(from, { kind: 'ack', id: data.id }, true);
+      break;
+    }
+
+    case 'ack':
+      markDelivered(from, data.id);
+      break;
+
+    case 'read':
+      if (!isFriend(from)) break;
+      markRead(from, data.ids);
+      break;
+
+    case 'friend-request':
+      setFriendProfile(from, data);
+      if (!isFriend(from) && from !== state.me.name) showRequest(from);
+      break;
+
+    case 'friend-accept':
+      setFriendProfile(from, data);
+      if (addFriend(from)) {
+        toast(`${from} isteği kabul etti`);
+        startChat(from);
+      }
+      break;
+
+    case 'profile':
+      setFriendProfile(from, data);
+      break;
+
+    case 'friend-reject':
+      toast(`${from} isteği reddetti`);
+      break;
+
+    case 'call':
+      if (!isFriend(from) || !data.room) break;
+      // Eski davet: saatler sonra kuyruktan gelirse çaldırma.
+      if (data.ts && Date.now() - Number(data.ts) > 60000) break;
+      showIncomingCall(from, String(data.room), Boolean(data.video));
+      break;
+
+    case 'call-accept':
+      if (live.rtc && live.rtcId === from) sendCallOffer(from);
+      break;
+
+    case 'call-reject':
+      toast(`${from} aramayı reddetti`);
+      if (live.rtc && live.friend === from) closeLive();
+      break;
+
+    case 'call-end':
+      if (state.incoming && state.incoming.name === from) {
+        $('#incoming').hidden = true;
+        state.incoming = null;
+      }
+      if (live.friend === from) closeLive();
+      break;
+
+    case 'rtc-offer':
+      await handleCallOffer(from, data);
+      break;
+
+    case 'rtc-answer':
+      await handleCallAnswer(from, data);
+      break;
+
+    case 'call-cam':
+      if (live.rtc && live.rtcId === from) {
+        live.cam.set(from, Boolean(data.on));
+        renderTiles();
+      }
+      break;
+
+    // Sosyal akış: video, yorum, beğeni, emoji ve silme.
+    case 'feed-post': {
+      if (!isFriend(from)) break;
+      markOnline(from);
+      const info = socialUrlInfo(data.url);
+      if (!info || !data.id) break;
+      const list = feedFor(from);
+      if (list.some((p) => p.id === data.id)) break;
+      const post = cleanFeedPost({ id: data.id, url: info.href, from, name: data.name, ts: data.ts });
+      if (!post) break;
+      list.unshift(post);
+      if (list.length > FEED_MAX_POSTS) list.splice(FEED_MAX_POSTS);
+      saveFeed(from);
+      if (state.peerName === from && feedPanelActive()) {
+        prependFeedPost(from, post);
+      } else {
+        toast(`${feedAuthor(from, post)} bir ${info.label} videosu ekledi`);
+      }
+      break;
+    }
+    case 'feed-comment': {
+      if (!isFriend(from) || !data.postId || !data.id) break;
+      markOnline(from);
+      const post = feedPost(from, String(data.postId));
+      const body = feedCleanBody(data.body);
+      if (!post || !body) break;
+      const id = String(data.id).slice(0, 80);
+      if (post.comments.some((c) => c.id === id)) break;
+      post.comments.push({ id, from, name: cleanAlias(data.name), body, ts: Number(data.ts) || Date.now() });
+      if (post.comments.length > FEED_MAX_COMMENTS) post.comments.splice(0, post.comments.length - FEED_MAX_COMMENTS);
+      saveFeed(from);
+      if (state.peerName === from) refreshFeedPost(from, post.id);
+      break;
+    }
+    case 'feed-like': {
+      if (!isFriend(from) || !data.postId) break;
+      markOnline(from);
+      const post = feedPost(from, String(data.postId));
+      if (!post) break;
+      const people = new Set(post.likes);
+      if (data.on === true) people.add(from); else people.delete(from);
+      post.likes = [...people];
+      saveFeed(from);
+      if (state.peerName === from) refreshFeedPost(from, post.id);
+      break;
+    }
+    case 'feed-react': {
+      if (!isFriend(from) || !data.postId || !FEED_EMOJIS.includes(data.emoji)) break;
+      markOnline(from);
+      const post = feedPost(from, String(data.postId));
+      if (!post) break;
+      const people = new Set(post.reactions[data.emoji] || []);
+      if (data.on === true) people.add(from); else people.delete(from);
+      if (people.size) post.reactions[data.emoji] = [...people]; else delete post.reactions[data.emoji];
+      saveFeed(from);
+      if (state.peerName === from) refreshFeedPost(from, post.id);
+      break;
+    }
+    case 'feed-delete': {
+      if (!isFriend(from) || !data.postId) break;
+      markOnline(from);
+      const list = feedFor(from);
+      const post = list.find((p) => p.id === String(data.postId));
+      if (!post || post.from !== from) break;
+      state.feeds[from] = list.filter((p) => p.id !== post.id);
+      saveFeed(from);
+      if (state.peerName === from) removeFeedCard(from, post.id);
+      break;
+    }
+  }
+}
+
+/* ---------- arkadaşlık ---------- */
+function showRequest(name) {
+  state.request = name;
+  avatarInto($('#request-art'), name, friendProfile(name));
+  $('#request-name').textContent = name;
+  $('#request-modal').hidden = false;
+}
+
+async function acceptRequest() {
+  const name = state.request;
+  $('#request-modal').hidden = true;
+  state.request = null;
+  if (!name) return;
+
+  addFriend(name);
+  const queued = await relaySend(name, { kind: 'friend-accept', ...myProfile() }, undefined, true);
+  sendTo(name, { kind: 'friend-accept', from: state.me.name, ...myProfile() }).catch(() => {});
+  startChat(name);
+  toast(queued ? `${name} eklendi` : `${name} eklendi · yanıt gitmedi`);
+}
+
+async function rejectRequest() {
+  const name = state.request;
+  $('#request-modal').hidden = true;
+  state.request = null;
+  if (!name) return;
+  await relaySend(name, { kind: 'friend-reject' });
+  sendTo(name, { kind: 'friend-reject', from: state.me.name }).catch(() => {});
+}
+
+async function findUser() {
+  const raw = $('#search-input').value;
+  const name = normalizeName(raw);
+  const box = $('#search-result');
+
+  if (name.length < 3) {
+    box.hidden = false;
+    box.innerHTML = '<p class="hint">En az 3 karakter yazın.</p>';
+    return;
+  }
+  if (name === state.me.name) {
+    box.hidden = false;
+    box.innerHTML = '<p class="hint">Bu sizin adınız.</p>';
+    return;
+  }
+
+  box.hidden = false;
+  box.innerHTML = '<p class="hint">Aranıyor…</p>';
+
+  const jwk = await friendJwk(name, true);
+  if (!jwk) {
+    box.innerHTML = `<p class="hint">“${name}” bulunamadı. Kişi en az bir kez giriş yapmış olmalı.</p>`;
+    return;
+  }
+  const profile = friendProfile(name);
+
+  const online = Boolean(state.online[name]);
+  renderPeers();
+
+  const sub = online ? 'çevrimiçi' : lastSeenLabel(name);
+
+  if (isFriend(name)) {
+    box.innerHTML = `<div class="result-card"><div class="avatar">${initial(name)}</div>
+      <div class="grow"><strong>${profile.alias || name}</strong><small>zaten kişilerinde · ${sub}</small></div>
+      <button class="btn primary" id="result-open" type="button">Sohbet</button></div>`;
+    avatarInto(box.querySelector('.avatar'), name, profile);
+    $('#result-open').addEventListener('click', () => startChat(name));
+    return;
+  }
+
+  box.innerHTML = `<div class="result-card"><div class="avatar">${initial(name)}</div>
+    <div class="grow"><strong>${name}</strong><small>${sub}</small></div>
+    <button class="btn primary" id="result-add" type="button">İstek gönder</button></div>`;
+  avatarInto(box.querySelector('.avatar'), name, profile);
+
+  $('#result-add').addEventListener('click', async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    const queued = await relaySend(name, { kind: 'friend-request', ...myProfile() }, undefined, true);
+    sendTo(name, { kind: 'friend-request', from: state.me.name, ...myProfile() }).catch(() => {});
+    toast(queued ? 'İstek gönderildi' : 'İstek gönderilemedi');
+    button.textContent = queued ? 'Gönderildi' : 'Tekrar dene';
+    button.disabled = queued;
+  });
+}
+
+/* ---------- çevrimiçilik ---------- */
+function checkPresence() {
+  heartbeat();
+}
+
+/* ---------- liste ---------- */
+function renderPeers() {
+  const list = $('#peers');
+  list.innerHTML = '';
+  updateHiddenBtn();
+
+  if (state.friends.length === 0) {
+    const li = document.createElement('li');
+    li.className = 'scan';
+    li.innerHTML = '<span class="pulse"></span><span>Henüz kişi yok. Yukarıdan ara.</span>';
+    list.append(li);
+    return;
+  }
+
+  // Gizli sohbetler yalnız PIN açıkken görünür. Favoriler üstte durur.
+  const shown = state.friends.filter((friend) => !isHidden(friend) || state.hiddenOpen);
+  const sorted = [...shown].sort((a, b) => Number(isFav(b)) - Number(isFav(a)));
+
+  if (sorted.length === 0) {
+    const li = document.createElement('li');
+    li.className = 'scan';
+    li.innerHTML = '<span class="pulse"></span><span>Tüm sohbetler gizli. PIN ile aç.</span>';
+    list.append(li);
+  }
+
+  sorted.forEach((friend) => {
+    const profile = friendProfile(friend);
+    const online = Boolean(state.online[friend]);
+    const li = document.createElement('li');
+    li.className = 'peer';
+    li.dataset.key = friend;
+    li.setAttribute('aria-selected', String(state.peerName === friend));
+
+    const avatar = document.createElement('div');
+    avatar.className = 'avatar';
+    avatarInto(avatar, friend, profile);
+
+    const meta = document.createElement('div');
+    meta.className = 'peer-meta';
+    const strong = document.createElement('strong');
+    if (isFav(friend)) {
+      const star = document.createElement('span');
+      star.className = 'badge-star';
+      star.textContent = '★ ';
+      strong.append(star);
+    }
+    if (isHidden(friend)) {
+      const lock = document.createElement('span');
+      lock.className = 'badge-lock';
+      lock.textContent = '🔒 ';
+      strong.append(lock);
+    }
+    strong.append(document.createTextNode(profile.alias || friend));
+    const small = document.createElement('small');
+    small.textContent = online ? 'çevrimiçi' : lastSeenLabel(friend);
+    meta.append(strong, small);
+
+    const dot = document.createElement('span');
+    dot.className = `dot ${online ? 'on' : ''}`;
+
+    li.append(avatar, meta, dot);
+
+    // Uzun bas (telefon) veya sağ tık (bilgisayar): favori / gizle menüsü.
+    let pressTimer = null;
+    let longPressed = false;
+    const cancelPress = () => clearTimeout(pressTimer);
+    li.addEventListener('pointerdown', (event) => {
+      if (event.button !== undefined && event.button !== 0) return;
+      longPressed = false;
+      cancelPress();
+      pressTimer = setTimeout(() => {
+        longPressed = true;
+        openChatMenu(friend);
+      }, 500);
+    });
+    li.addEventListener('pointerup', cancelPress);
+    li.addEventListener('pointerleave', cancelPress);
+    li.addEventListener('pointercancel', cancelPress);
+    li.addEventListener('contextmenu', (event) => {
+      event.preventDefault();
+      openChatMenu(friend);
+    });
+    li.addEventListener('click', () => {
+      if (longPressed) {
+        longPressed = false;
+        return;
+      }
+      startChat(friend);
+    });
+    list.append(li);
+  });
+}
+
+/* ---------- sohbet ---------- */
+/* Sohbet açıkken sol barı gizle: yalnız sohbet ekranı kalsın. */
+function syncChatMode() {
+  const app = $('#app');
+  const convo = $('#convo');
+  if (app && convo) app.classList.toggle('in-chat', !convo.hidden);
+}
+
+function startChat(friend) {
+  if (!isFriend(friend)) return;
+  cancelEdit();
+  cancelReply();
+
+  // Arama sonucu kartı eskirse gizle.
+  $('#search-result').hidden = true;
+  $('#search-result').innerHTML = '';
+  $('#search-input').value = friend;
+
+  clearFeedMedia();
+  state.peerName = friend;
+  state.docs[friend] ??= [];
+  state.perms[friend] ??= [];
+
+  $('#empty').hidden = true;
+  $('#live').hidden = true;
+  $('#convo').hidden = false;
+  syncChatMode();
+
+  renderChatHeader();
+
+  renderPeers();
+  renderMessages(friend);
+  renderDocs(friend);
+  renderPerms(friend);
+
+  if (window.matchMedia('(max-width: 900px)').matches) {
+    $('#app').classList.remove('list-open');
+  }
+
+  $$('.tab').forEach((t) => t.classList.toggle('active', t.dataset.panel === 'chat'));
+  $$('.panel').forEach((p) => p.classList.toggle('active', p.dataset.panel === 'chat'));
+  markChatRead(friend);
+}
+
+/* Bildirimden veya bağlantıdan gelen sohbeti aç. */
+function openChatFromLink(name) {
+  const friend = normalizeName(name || '');
+  if (!friend) return;
+  if (!state.me || !state.me.name) {
+    try { sessionStorage.setItem('kanka.pendingChat', friend); } catch (error) { /* yok */ }
+    return;
+  }
+  if (!isFriend(friend)) {
+    toast('Sohbet bulunamadı');
+    return;
+  }
+  if (state.peerName !== friend) startChat(friend);
+  else markChatRead(friend);
+}
+
+function chatFromUrl() {
+  try {
+    return new URLSearchParams(location.search).get('chat') || '';
+  } catch (error) {
+    return '';
+  }
+}
+
+/* Medya balonu: resim, video veya sesli mesaj. */
+function renderMedia(el, m) {
+  const kind = m.media.kind;
+
+  if (kind === 'photo') {
+    const img = document.createElement('img');
+    img.className = 'msg-img';
+    img.alt = m.body || 'Fotoğraf';
+    img.addEventListener('click', () => {
+      if (!img.src) return;
+      $('#media-view-img').src = img.src;
+      $('#media-view').hidden = false;
+    });
+    storeGet('media', m.id).then((data) => {
+      if (data) img.src = data;
+      else el.append(missingNote());
+    });
+    el.append(img);
+    return;
+  }
+
+  if (kind === 'video') {
+    const video = document.createElement('video');
+    video.className = 'msg-video';
+    video.controls = true;
+    video.playsInline = true;
+    video.preload = 'metadata';
+    el.append(video);
+    mediaUrl(m.id).then((url) => {
+      if (url) video.src = url;
+      else el.append(missingNote());
+    });
+    return;
+  }
+
+  // Sesli mesaj: oynat / duraklat düğmesi.
+  const row = document.createElement('div');
+  row.className = 'voice';
+  const play = document.createElement('button');
+  play.type = 'button';
+  play.className = 'voice-btn';
+  play.textContent = '▶';
+  play.setAttribute('aria-label', 'Sesli mesajı oynat');
+  const time = document.createElement('span');
+  time.className = 'voice-time';
+  time.textContent = secs(m.media.dur || 0);
+  const label = document.createElement('span');
+  label.className = 'voice-state';
+  label.textContent = 'sesli mesaj';
+  row.append(play, time, label);
+  el.append(row);
+
+  let audio = null;
+  play.addEventListener('click', async () => {
+    if (!audio) {
+      const url = await mediaUrl(m.id);
+      if (!url) {
+        toast('Ses bulunamadı');
+        return;
+      }
+      audio = new Audio(url);
+      audio.addEventListener('ended', () => { play.textContent = '▶'; play.setAttribute('aria-label', 'Sesli mesajı oynat'); });
+      audio.addEventListener('pause', () => { play.textContent = '▶'; play.setAttribute('aria-label', 'Sesli mesajı oynat'); });
+      audio.addEventListener('play', () => { play.textContent = '⏸'; play.setAttribute('aria-label', 'Sesli mesajı duraklat'); });
+    }
+    if (audio.paused) {
+      if (voiceAudio && voiceAudio !== audio) voiceAudio.pause();
+      voiceAudio = audio;
+      try {
+        await audio.play();
+      } catch (error) {
+        toast('Ses oynatılamadı');
+      }
+    } else {
+      audio.pause();
+    }
+  });
+}
+
+function missingNote() {
+  const note = document.createElement('span');
+  note.className = 'media-missing';
+  note.textContent = 'medya bulunamadı';
+  return note;
+}
+
+let jumpTimer = null;
+
+/* Alıntıya dokununca yanıtlanan mesaja kaydır ve kısa süre vurgula. */
+function jumpToMessage(mid) {
+  const box = $('#messages');
+  if (!box || !mid) {
+    toast('Orijinal mesaj bulunamadı');
+    return;
+  }
+  const rows = [...box.querySelectorAll('.msg-row')];
+  const target = rows.find((r) => r.dataset.mid === mid);
+  if (!target) {
+    toast('Orijinal mesaj bulunamadı');
+    return;
+  }
+  target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  box.querySelectorAll('.msg-row.flash').forEach((r) => r.classList.remove('flash'));
+  target.classList.add('flash');
+  clearTimeout(jumpTimer);
+  jumpTimer = setTimeout(() => target.classList.remove('flash'), 1800);
+}
+
+/* Alıntı balonu: yalnız yanıtlanan mesajı taşır. */
+let cloudObserver = null;
+
+function cloudPath(w, h) {
+  const r = 12;
+  const x0 = r, y0 = r, x1 = w - r, y1 = h - r;
+  const innerW = x1 - x0;
+  const innerH = y1 - y0;
+  if (innerW < 30 || innerH < 24) return '';
+  const topN = Math.max(2, Math.ceil(innerW / 56));
+  const sideN = Math.max(1, Math.ceil(innerH / 56));
+  const cw = innerW / topN;
+  const ch = innerH / sideN;
+  const f = (n) => n.toFixed(1);
+  let d = `M ${f(x0)} ${f(y0)}`;
+  for (let i = 0; i < topN; i++) {
+    d += ` A ${f(cw / 2)} ${r} 0 0 1 ${f(x0 + cw * (i + 1))} ${f(y0)}`;
+  }
+  for (let i = 0; i < sideN; i++) {
+    d += ` A ${r} ${f(ch / 2)} 0 0 1 ${f(x1)} ${f(y0 + ch * (i + 1))}`;
+  }
+  for (let i = 0; i < topN; i++) {
+    d += ` A ${f(cw / 2)} ${r} 0 0 1 ${f(x1 - cw * (i + 1))} ${f(y1)}`;
+  }
+  for (let i = 0; i < sideN; i++) {
+    d += ` A ${r} ${f(ch / 2)} 0 0 1 ${f(x0)} ${f(y1 - ch * (i + 1))}`;
+  }
+  return d + ' Z';
+}
+
+function drawCloud(cloud) {
+  const w = cloud.clientWidth;
+  const h = cloud.clientHeight;
+  if (w < 40 || h < 30) return;
+  const shape = cloud.querySelector('.cloud-shape');
+  const path = shape && shape.querySelector('path');
+  if (!shape || !path) return;
+  shape.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  const d = cloudPath(w, h);
+  if (d) path.setAttribute('d', d);
+}
+
+function watchCloud(cloud) {
+  if (!window.ResizeObserver) return;
+  if (!cloudObserver) {
+    cloudObserver = new ResizeObserver((entries) => {
+      entries.forEach((entry) => drawCloud(entry.target));
+    });
+  }
+  cloudObserver.observe(cloud);
+}
+
+function buildQuoteSquare(reply, mine) {
+  const box = document.createElement('button');
+  box.type = 'button';
+  box.className = `quote-square ${mine ? 'out' : 'in'}`;
+  box.title = `${reply.name || reply.from}: ${reply.body} · Orijinal mesaja git`;
+  const who = document.createElement('strong');
+  who.textContent = `↩ ${reply.name || reply.from}`;
+  const line = document.createElement('span');
+  line.textContent = reply.body;
+  box.append(who, line);
+  box.addEventListener('click', (event) => {
+    event.stopPropagation();
+    jumpToMessage(reply.id);
+  });
+  return box;
+}
+
+/* Metin yanıtı: düşünme balonu yalnız yanıt metnini taşır. */
+function buildReplyCloud(m) {
+  const wrap = document.createElement('div');
+  wrap.className = 'cloud-wrap reply-cloud';
+
+  const cloud = document.createElement('div');
+  cloud.className = 'cloud-body';
+
+  const ns = 'http://www.w3.org/2000/svg';
+  const shape = document.createElementNS(ns, 'svg');
+  shape.setAttribute('class', 'cloud-shape');
+  shape.setAttribute('aria-hidden', 'true');
+  shape.append(document.createElementNS(ns, 'path'));
+
+  const content = document.createElement('div');
+  content.className = 'cloud-content';
+
+  const replyText = document.createElement('div');
+  replyText.className = 'cloud-reply';
+  replyText.textContent = m.pending ? `${m.body} · yükleniyor…` : m.body;
+  content.append(replyText);
+
+  cloud.append(shape, content);
+
+  const dots = document.createElementNS(ns, 'svg');
+  dots.setAttribute('class', 'cloud-dots');
+  dots.setAttribute('viewBox', '0 0 46 22');
+  dots.setAttribute('aria-hidden', 'true');
+  dots.innerHTML = '<circle cx="7" cy="6" r="5.5"/><circle cx="21" cy="12" r="4"/><circle cx="32" cy="16.5" r="2.6"/>';
+
+  wrap.append(cloud, dots);
+  return { wrap, content };
+}
+
+function buildMsgRow(m, friend) {
+  const mine = m.from === state.me.name;
+  const who = mine ? state.me.name : friend;
+  const profile = friendProfile(who);
+
+  // Satır: yuvarlak profil resmi + isim + balon.
+  const row = document.createElement('div');
+  row.className = `msg-row ${mine ? 'out' : 'in'}`;
+  row.dataset.mid = m.id || '';
+
+  const avatar = document.createElement('div');
+  avatar.className = 'avatar msg-avatar';
+  avatarInto(avatar, who, profile);
+
+  const body = document.createElement('div');
+  body.className = 'msg-body';
+
+  const name = document.createElement('span');
+  name.className = 'msg-name';
+  name.textContent = profile.alias || who;
+  body.append(name);
+
+  // Metin yanıtı düşünme balonunda; alıntı altta kare balonda.
+  const replyCloud = m.reply && !m.media ? buildReplyCloud(m) : null;
+  let el;
+  let metaHost;
+  if (replyCloud) {
+    el = replyCloud.wrap;
+    el.classList.add(mine ? 'out' : 'in');
+    metaHost = replyCloud.content;
+  } else {
+    el = document.createElement('div');
+    el.className = `msg ${mine ? 'out' : ''}${m.media ? ' has-media' : ''}`;
+    if (m.media) {
+      renderMedia(el, m);
+    } else {
+      el.textContent = m.pending ? `${m.body} · yükleniyor…` : m.body;
+    }
+    metaHost = el;
+  }
+
+  const meta = document.createElement('span');
+  meta.className = 'meta';
+  const tick = mine ? (m.delivered ? ' · ✔✔' : m.failed ? '' : ' · ✔') : '';
+  const metaText = document.createElement('span');
+  metaText.textContent = m.failed
+    ? `${clock(m.ts)} · gönderilemedi`
+    : clock(m.ts) + tick + (m.edited ? ' · düzenlendi' : '');
+  meta.append(metaText);
+  if (mine && !m.failed && (m.read || m.delivered)) {
+    const reader = friendProfile(friend);
+    const who = reader.alias || friend;
+    const seen = document.createElement('span');
+    seen.className = `read-avatar${m.read ? ' is-read' : ''}`;
+    seen.title = m.read ? `${who} okudu` : `${who} · iletildi`;
+    seen.setAttribute('aria-label', seen.title);
+    avatarInto(seen, friend, reader);
+    meta.append(seen);
+  }
+  if (mine) {
+    // Kendi mesajım: düzenle veya sil.
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'msg-more';
+    more.textContent = '⋯';
+    more.title = 'Mesaj işlemleri';
+    more.setAttribute('aria-label', 'Mesaj işlemleri');
+    more.addEventListener('click', (event) => {
+      event.stopPropagation();
+      openMsgMenu(friend, m.id);
+    });
+    meta.append(more);
+  }
+  metaHost.append(meta);
+
+  // Uzun bas veya sağ tık: yanıtla (kendi mesajımda düzenle/sil de var).
+  const pressTarget = replyCloud ? el.querySelector('.cloud-body') : el;
+  let pressTimer = null;
+  pressTarget.addEventListener('pointerdown', (event) => {
+    if (event.button !== undefined && event.button !== 0) return;
+    if (event.target.closest('.msg-more')) return;
+    clearTimeout(pressTimer);
+    pressTimer = setTimeout(() => openMsgMenu(friend, m.id), 500);
+  });
+  pressTarget.addEventListener('pointerup', () => clearTimeout(pressTimer));
+  pressTarget.addEventListener('pointerleave', () => clearTimeout(pressTimer));
+  pressTarget.addEventListener('pointercancel', () => clearTimeout(pressTimer));
+  pressTarget.addEventListener('contextmenu', (event) => {
+    event.preventDefault();
+    openMsgMenu(friend, m.id);
+  });
+
+  body.append(el);
+  if (m.reply) body.append(buildQuoteSquare(m.reply, mine));
+
+  if (mine) row.append(body, avatar);
+  else row.append(avatar, body);
+  return row;
+}
+
+function renderMessages(friend) {
+  const box = $('#messages');
+  if (cloudObserver) cloudObserver.disconnect();
+  box.innerHTML = '';
+
+  const list = loadMsgs(friend);
+  if (list.length === 0) {
+    const el = document.createElement('div');
+    el.className = 'msg system';
+    el.textContent = 'Mesajlar uçtan uca şifreli · sunucu okuyamaz';
+    box.append(el);
+  }
+  // Taşıyıcı düğüm yoksa açıkça söyle; uygulama çalışmaya devam eder.
+  if (DHT && DHT.down) {
+    const warn = document.createElement('div');
+    warn.className = 'msg system';
+    warn.textContent = 'Şu an taşıyıcı sunucu yok. Mesajlar bekler; bağlantı gelince kendiliğinden gider.';
+    box.append(warn);
+  }
+
+  // Kronolojik sıra: yanıt her zaman sohbetin en altında kalır.
+  list.forEach((m) => box.append(buildMsgRow(m, friend)));
+
+  box.querySelectorAll('.cloud-body').forEach((cloud) => {
+    drawCloud(cloud);
+    watchCloud(cloud);
+  });
+  box.scrollTop = box.scrollHeight;
+  markChatRead(friend);
+}
+
+async function sendMessage(text, reply) {
+  const friend = state.peerName;
+  if (!friend) return;
+
+  const id = crypto.randomUUID();
+  const msg = { from: state.me.name, body: text, ts: Date.now(), id, delivered: false };
+  if (reply) msg.reply = reply;
+  pushMsg(friend, msg);
+  renderMessages(friend);
+
+  const payload = { kind: 'msg', id, body: text, ts: msg.ts };
+  if (reply) payload.reply = reply;
+  const queued = await relaySend(friend, payload);
+  // Doğrudan bağlantı varsa anında da gider. Karşı taraf aynı kimliği bir kez işler.
+  sendTo(friend, { ...payload, from: state.me.name }).catch(() => {});
+
+  if (!queued) {
+    const list = loadMsgs(friend);
+    const last = list.find((m) => m.id === id);
+    if (last) {
+      last.failed = true;
+      localStorage.setItem(msgsKey(friend), JSON.stringify(list));
+      renderMessages(friend);
+    }
+  }
+}
+
+/* ---------- mesaj düzenleme ve silme ---------- */
+function findMyMessage(friend, id) {
+  const item = loadMsgs(friend).find((m) => m.id === id);
+  return item && item.from === state.me.name ? item : null;
+}
+
+function startEdit(friend, id) {
+  const item = findMyMessage(friend, id);
+  closeMsgMenu();
+  if (!item || item.media) return;
+  cancelReply();
+  state.editing = { friend, id };
+  const input = $('#msg-input');
+  input.value = item.body;
+  $('#edit-bar').hidden = false;
+  $('#send-btn').textContent = 'Kaydet';
+  input.focus();
+}
+
+function cancelEdit() {
+  if (!state.editing) return;
+  state.editing = null;
+  $('#edit-bar').hidden = true;
+  $('#send-btn').textContent = 'Gönder';
+  $('#msg-input').value = '';
+}
+
+async function saveEdit(text) {
+  const edit = state.editing;
+  if (!edit) return;
+  state.editing = null;
+  $('#edit-bar').hidden = true;
+  $('#send-btn').textContent = 'Gönder';
+  const list = loadMsgs(edit.friend);
+  const item = list.find((m) => m.id === edit.id && m.from === state.me.name);
+  if (!item) return;
+  item.body = text;
+  item.edited = true;
+  localStorage.setItem(msgsKey(edit.friend), JSON.stringify(list));
+  if (state.peerName === edit.friend) renderMessages(edit.friend);
+  const payload = { kind: 'msg-edit', id: crypto.randomUUID(), ts: Date.now(), mid: edit.id, body: text };
+  relaySend(edit.friend, payload);
+  sendTo(edit.friend, { ...payload, from: state.me.name }).catch(() => {});
+}
+
+async function deleteMessage(friend, id) {
+  closeMsgMenu();
+  if (state.editing && state.editing.friend === friend && state.editing.id === id) cancelEdit();
+  const item = findMyMessage(friend, id);
+  if (!item) return;
+  const rest = loadMsgs(friend).filter((m) => m.id !== id);
+  localStorage.setItem(msgsKey(friend), JSON.stringify(rest));
+  state.msgs[friend] = rest;
+  if (item.media) await storeDel('media', id);
+  if (state.peerName === friend) renderMessages(friend);
+  const payload = { kind: 'msg-delete', id: crypto.randomUUID(), ts: Date.now(), mid: id };
+  relaySend(friend, payload);
+  sendTo(friend, { ...payload, from: state.me.name }).catch(() => {});
+  toast('Mesaj silindi');
+}
+
+async function deleteMyMessages(friend) {
+  closeMsgMenu();
+  if (state.editing && state.editing.friend === friend) cancelEdit();
+  const list = loadMsgs(friend);
+  const mine = list.filter((m) => m.from === state.me.name);
+  if (!mine.length) {
+    toast('Silinecek mesajın yok');
+    return;
+  }
+  const rest = list.filter((m) => m.from !== state.me.name);
+  localStorage.setItem(msgsKey(friend), JSON.stringify(rest));
+  state.msgs[friend] = rest;
+  for (const m of mine) {
+    if (m.media) await storeDel('media', m.id);
+  }
+  if (state.peerName === friend) renderMessages(friend);
+  const payload = { kind: 'msg-purge', id: crypto.randomUUID(), ts: Date.now() };
+  relaySend(friend, payload);
+  sendTo(friend, { ...payload, from: state.me.name }).catch(() => {});
+  toast('Mesajların silindi');
+}
+
+/* ---------- medya gönderimi (resim, ses, video) ---------- */
+// Büyük içerik şifrelenir, parçalara bölünür ve kuyruğa bırakılır.
+// Önce küçük bir haber satırı gider: bildirim ve anlık görünüm için.
+const PART_CHARS = 1200000;
+let voiceAudio = null;
+let voiceRec = null;
+let videoRec = null;
+
+async function sendMedia(friend, item, note) {
+  const { id, ts, meta } = item;
+  const reply = state.reply;
+  cancelReply();
+  await storeSet('media', id, item.data);
+  const record = { from: state.me.name, body: note, ts, id, delivered: false, media: meta };
+  if (reply) record.reply = reply;
+  pushMsg(friend, record);
+  renderMessages(friend);
+
+  const notePayload = { kind: 'media-note', id: `${id}:n`, mid: id, ts, note };
+  if (reply) notePayload.reply = reply;
+  relaySend(friend, notePayload);
+  sendTo(friend, { ...notePayload, from: state.me.name }).catch(() => {});
+
+  let ok = false;
+  try {
+    const envelope = await encryptPayload(friend, {
+      kind: 'media',
+      id,
+      ts,
+      mime: item.mime,
+      dur: item.dur || 0,
+      data: item.data,
+      reply,
+      from: state.me.name,
+    });
+    if (envelope) {
+      const full = envelope.ct;
+      const total = Math.ceil(full.length / PART_CHARS);
+      ok = true;
+      for (let i = 0; i < total && ok; i++) {
+        const blob = JSON.stringify({
+          v: 1,
+          from: envelope.from,
+          pub: envelope.pub,
+          iv: envelope.iv,
+          mid: id,
+          p: i + 1,
+          n: total,
+          ct: full.slice(i * PART_CHARS, (i + 1) * PART_CHARS),
+        });
+        ok = await postBlob(friend, `${id}:p${i}`, blob);
+      }
+    }
+  } catch (error) {
+    ok = false;
+  }
+
+  if (!ok) {
+    const list = loadMsgs(friend);
+    const last = list.find((m) => m.id === id);
+    if (last) {
+      last.failed = true;
+      localStorage.setItem(msgsKey(friend), JSON.stringify(list));
+      renderMessages(friend);
+    }
+  }
+}
+
+/* Resmi küçült ve sıkıştır: en fazla 1280 piksel, JPEG. */
+async function preparePhoto(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('resim'));
+      el.src = url;
+    });
+    const scale = Math.min(1, 1280 / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    let quality = 0.75;
+    let data = canvas.toDataURL('image/jpeg', quality);
+    while (data.length > 520000 && quality > 0.4) {
+      quality -= 0.1;
+      data = canvas.toDataURL('image/jpeg', quality);
+    }
+    return data;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+async function sendPhoto(file) {
+  const friend = state.peerName;
+  if (!friend || !file) return;
+  if (!String(file.type || '').startsWith('image/')) {
+    toast('Sadece resim seç');
+    return;
+  }
+  let data;
+  try {
+    data = await preparePhoto(file);
+  } catch (error) {
+    toast('Resim açılamadı');
+    return;
+  }
+  await sendMedia(friend, {
+    id: crypto.randomUUID(),
+    ts: Date.now(),
+    mime: 'image/jpeg',
+    dur: 0,
+    data,
+    meta: { kind: 'photo', mime: 'image/jpeg', dur: 0 },
+  }, '📷 Fotoğraf');
+}
+
+/* ---------- profil düzenleme ---------- */
+let profileDraft = null;
+const CROP_SIZE = 240;
+
+function loadAvatarImage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const el = new Image();
+    el.onload = () => resolve({ img: el, url });
+    el.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('resim'));
+    };
+    el.src = url;
+  });
+}
+
+/* Kırpılan alanı 256 piksel kare, küçük JPEG olarak kaydet. */
+function encodeAvatarImage(img, sx, sy, sw, sh) {
+  const canvas = document.createElement('canvas');
+  const draw = (size) => {
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#eef7f6';
+    ctx.fillRect(0, 0, size, size);
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, size, size);
+  };
+  draw(256);
+  let quality = 0.8;
+  let data = canvas.toDataURL('image/jpeg', quality);
+  while (data.length > 30000 && quality > 0.4) {
+    quality -= 0.1;
+    data = canvas.toDataURL('image/jpeg', quality);
+  }
+  if (data.length > 60000) {
+    draw(128);
+    quality = 0.7;
+    data = canvas.toDataURL('image/jpeg', quality);
+    while (data.length > 60000 && quality > 0.3) {
+      quality -= 0.1;
+      data = canvas.toDataURL('image/jpeg', quality);
+    }
+  }
+  return data;
+}
+
+function cropBaseScale(crop) {
+  return Math.max(CROP_SIZE / crop.img.naturalWidth, CROP_SIZE / crop.img.naturalHeight);
+}
+
+function cropClamp(crop) {
+  const k = cropBaseScale(crop) * crop.zoom;
+  const w = crop.img.naturalWidth * k;
+  const h = crop.img.naturalHeight * k;
+  crop.x = Math.min(0, Math.max(CROP_SIZE - w, crop.x));
+  crop.y = Math.min(0, Math.max(CROP_SIZE - h, crop.y));
+}
+
+function drawCropPreview(crop) {
+  const preview = $('#profile-preview');
+  if (!preview) return;
+  let canvas = preview.querySelector('canvas');
+  if (!canvas) {
+    preview.textContent = '';
+    canvas = document.createElement('canvas');
+    canvas.width = 156;
+    canvas.height = 156;
+    preview.append(canvas);
+  }
+  const ctx = canvas.getContext('2d');
+  const k = cropBaseScale(crop) * crop.zoom;
+  const side = CROP_SIZE / k;
+  const sx = Math.max(0, Math.min(crop.img.naturalWidth - side, -crop.x / k));
+  const sy = Math.max(0, Math.min(crop.img.naturalHeight - side, -crop.y / k));
+  ctx.fillStyle = '#eef7f6';
+  ctx.fillRect(0, 0, 156, 156);
+  ctx.drawImage(crop.img, sx, sy, side, side, 0, 0, 156, 156);
+}
+
+function cropRender() {
+  const crop = profileDraft && profileDraft.crop;
+  if (!crop || !crop.imgEl) return;
+  const k = cropBaseScale(crop) * crop.zoom;
+  crop.imgEl.style.width = `${crop.img.naturalWidth * k}px`;
+  crop.imgEl.style.height = `${crop.img.naturalHeight * k}px`;
+  crop.imgEl.style.transform = `translate(${crop.x}px, ${crop.y}px)`;
+  const slider = $('#profile-zoom');
+  if (slider && Math.abs(Number(slider.value) - crop.zoom) > 0.005) slider.value = String(crop.zoom);
+  drawCropPreview(crop);
+}
+
+function cropZoomTo(zoom, anchorX, anchorY) {
+  const crop = profileDraft && profileDraft.crop;
+  if (!crop) return;
+  const ax = anchorX === undefined ? CROP_SIZE / 2 : anchorX;
+  const ay = anchorY === undefined ? CROP_SIZE / 2 : anchorY;
+  const base = cropBaseScale(crop);
+  const oldK = base * crop.zoom;
+  const newZoom = Math.min(3, Math.max(1, zoom));
+  const newK = base * newZoom;
+  const ix = (ax - crop.x) / oldK;
+  const iy = (ay - crop.y) / oldK;
+  crop.zoom = newZoom;
+  crop.x = ax - ix * newK;
+  crop.y = ay - iy * newK;
+  cropClamp(crop);
+  cropRender();
+}
+
+/* Kırpma alanı: sürükle-kaydır, iki parmakla yakınlaştır, tekerlek ile yakınlaştır. */
+function setupCropGestures(stage) {
+  const points = new Map();
+  let gesture = null;
+  const local = (event) => {
+    const rect = stage.getBoundingClientRect();
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  };
+  const startPan = (p) => {
+    const crop = profileDraft.crop;
+    gesture = { type: 'pan', startX: p.x, startY: p.y, x: crop.x, y: crop.y };
+  };
+  const startPinch = () => {
+    const [a, b] = [...points.values()];
+    const crop = profileDraft.crop;
+    gesture = {
+      type: 'pinch',
+      dist: Math.hypot(a.x - b.x, a.y - b.y) || 1,
+      mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+      zoom: crop.zoom,
+      x: crop.x,
+      y: crop.y,
+    };
+  };
+  const release = (event) => {
+    if (!points.has(event.pointerId)) return;
+    points.delete(event.pointerId);
+    if (points.size === 0) {
+      gesture = null;
+    } else if (points.size === 1 && profileDraft && profileDraft.crop) {
+      startPan([...points.values()][0]);
+    }
+  };
+
+  stage.addEventListener('pointerdown', (event) => {
+    const crop = profileDraft && profileDraft.crop;
+    if (!crop) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    event.preventDefault();
+    try { stage.setPointerCapture(event.pointerId); } catch (error) { /* yok */ }
+    const p = local(event);
+    points.set(event.pointerId, p);
+    if (points.size === 1) {
+      startPan(p);
+    } else if (points.size === 2) {
+      startPinch();
+    }
+  });
+
+  stage.addEventListener('pointermove', (event) => {
+    const crop = profileDraft && profileDraft.crop;
+    if (!crop || !points.has(event.pointerId) || !gesture) return;
+    event.preventDefault();
+    const p = local(event);
+    points.set(event.pointerId, p);
+    if (gesture.type === 'pan' && points.size === 1) {
+      crop.x = gesture.x + (p.x - gesture.startX);
+      crop.y = gesture.y + (p.y - gesture.startY);
+      cropClamp(crop);
+      cropRender();
+    } else if (gesture.type === 'pinch' && points.size >= 2) {
+      const [a, b] = [...points.values()];
+      const dist = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      const base = cropBaseScale(crop);
+      const zoom = Math.min(3, Math.max(1, gesture.zoom * dist / gesture.dist));
+      const ix = (gesture.mid.x - gesture.x) / (base * gesture.zoom);
+      const iy = (gesture.mid.y - gesture.y) / (base * gesture.zoom);
+      crop.zoom = zoom;
+      crop.x = mid.x - ix * base * zoom;
+      crop.y = mid.y - iy * base * zoom;
+      cropClamp(crop);
+      cropRender();
+    }
+  });
+
+  stage.addEventListener('pointerup', release);
+  stage.addEventListener('pointercancel', release);
+  stage.addEventListener('lostpointercapture', release);
+  stage.addEventListener('wheel', (event) => {
+    const crop = profileDraft && profileDraft.crop;
+    if (!crop) return;
+    event.preventDefault();
+    const p = local(event);
+    cropZoomTo(crop.zoom * (event.deltaY < 0 ? 1.1 : 0.9), p.x, p.y);
+  }, { passive: false });
+}
+
+function renderProfilePreview() {
+  const preview = $('#profile-preview');
+  const crop = profileDraft && profileDraft.crop;
+  const wrap = $('#profile-crop-wrap');
+  if (wrap) wrap.hidden = !crop;
+  const pick = $('#profile-pick');
+  if (pick) {
+    pick.textContent = crop
+      ? 'Başka fotoğraf seç'
+      : profileDraft && profileDraft.photo ? 'Fotoğrafı değiştir' : 'Fotoğraf seç';
+  }
+  if (crop) {
+    drawCropPreview(crop);
+  } else {
+    preview.textContent = '';
+    const photo = profileDraft && profileDraft.photo;
+    if (photo) {
+      const img = document.createElement('img');
+      img.src = photo;
+      img.alt = '';
+      preview.append(img);
+    } else {
+      preview.textContent = initial(state.me.name);
+    }
+  }
+  $('#profile-clear').hidden = !(profileDraft && (profileDraft.photo || crop));
+}
+
+function clearProfileCrop() {
+  if (!profileDraft) return;
+  if (profileDraft.crop && profileDraft.crop.url) URL.revokeObjectURL(profileDraft.crop.url);
+  profileDraft.crop = null;
+  const stage = $('#profile-crop');
+  if (stage) stage.textContent = '';
+  const wrap = $('#profile-crop-wrap');
+  if (wrap) wrap.hidden = true;
+}
+
+function openProfileModal() {
+  profileDraft = { alias: state.profile.alias || '', photo: state.profile.photo || '', crop: null };
+  $('#profile-alias').value = profileDraft.alias;
+  profileDraft.crop = null;
+  const stage = $('#profile-crop');
+  if (stage) stage.textContent = '';
+  $('#profile-modal').hidden = false;
+  renderProfilePreview();
+}
+
+function closeProfileModal() {
+  clearProfileCrop();
+  $('#profile-modal').hidden = true;
+  profileDraft = null;
+}
+
+async function onProfileFile(event) {
+  const file = event.target.files && event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  if (!String(file.type || '').startsWith('image/')) {
+    toast('Sadece resim seç');
+    return;
+  }
+  try {
+    const { img, url } = await loadAvatarImage(file);
+    if (!profileDraft) {
+      URL.revokeObjectURL(url);
+      return;
+    }
+    clearProfileCrop();
+    const stage = $('#profile-crop');
+    const imgEl = document.createElement('img');
+    imgEl.src = url;
+    imgEl.alt = '';
+    imgEl.draggable = false;
+    stage.textContent = '';
+    stage.append(imgEl);
+    const base = Math.max(CROP_SIZE / img.naturalWidth, CROP_SIZE / img.naturalHeight);
+    profileDraft.crop = {
+      img,
+      imgEl,
+      url,
+      zoom: 1,
+      x: (CROP_SIZE - img.naturalWidth * base) / 2,
+      y: (CROP_SIZE - img.naturalHeight * base) / 2,
+    };
+    const slider = $('#profile-zoom');
+    if (slider) slider.value = '1';
+    cropRender();
+    renderProfilePreview();
+  } catch (error) {
+    toast('Resim açılamadı');
+  }
+}
+
+function saveProfileModal() {
+  if (!profileDraft) return;
+  const alias = cleanAlias($('#profile-alias').value);
+  let photo = profileDraft.photo || '';
+  if (profileDraft.crop) {
+    const crop = profileDraft.crop;
+    const k = cropBaseScale(crop) * crop.zoom;
+    const side = CROP_SIZE / k;
+    const sx = Math.max(0, Math.min(crop.img.naturalWidth - side, -crop.x / k));
+    const sy = Math.max(0, Math.min(crop.img.naturalHeight - side, -crop.y / k));
+    photo = encodeAvatarImage(crop.img, sx, sy, side, side);
+  }
+  const changed = alias !== (state.profile.alias || '') || photo !== (state.profile.photo || '');
+  state.profile = { alias, photo };
+  saveMyProfile();
+  closeProfileModal();
+  renderMe();
+  renderPeers();
+  if (state.peerName) renderMessages(state.peerName);
+  if (!$('#live').hidden) renderTiles();
+  if (changed) {
+    shareProfileAll();
+    toast('Profil kaydedildi');
+  } else {
+    toast('Değişiklik yok');
+  }
+}
+
+function startRecorder(stream, kind) {
+  const types = kind === 'audio'
+    ? ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
+    : ['video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'];
+  for (const type of types) {
+    if (typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(type)) {
+      return new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 400000, audioBitsPerSecond: 32000 });
+    }
+  }
+  return new MediaRecorder(stream);
+}
+
+function canRecord() {
+  return Boolean(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder);
+}
+
+function showRecBar(on) {
+  $('#rec-bar').hidden = !on;
+  $('#composer').hidden = on;
+}
+
+/* --- sesli mesaj --- */
+async function toggleVoice() {
+  if (voiceRec) {
+    stopVoice(true);
+    return;
+  }
+  if (!state.peerName) {
+    toast('Önce bir sohbet seç');
+    return;
+  }
+  if (!canRecord()) {
+    toast('Bu cihaz ses kaydını desteklemiyor');
+    return;
+  }
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (error) {
+    toast('Mikrofon izni gerekli');
+    return;
+  }
+  let rec;
+  try {
+    rec = startRecorder(stream, 'audio');
+  } catch (error) {
+    stream.getTracks().forEach((t) => t.stop());
+    toast('Ses kaydı başlatılamadı');
+    return;
+  }
+  const live = { recorder: rec, stream, chunks: [], start: Date.now(), cancelled: false };
+  voiceRec = live;
+  rec.ondataavailable = (event) => {
+    if (event.data && event.data.size) live.chunks.push(event.data);
+  };
+  rec.onstop = async () => {
+    if (voiceRec === live) voiceRec = null;
+    live.stream.getTracks().forEach((t) => t.stop());
+    clearInterval(live.timer);
+    showRecBar(false);
+    if (live.cancelled) return;
+    const seconds = Math.max(1, Math.round((Date.now() - live.start) / 1000));
+    const blob = new Blob(live.chunks, { type: rec.mimeType || 'audio/webm' });
+    if (!blob.size) {
+      toast('Kayıt boş');
+      return;
+    }
+    const friend = state.peerName;
+    if (!friend) return;
+    await sendMedia(friend, {
+      id: crypto.randomUUID(),
+      ts: Date.now(),
+      mime: 'audio/webm',
+      dur: seconds,
+      data: await blobToDataUrl(blob),
+      meta: { kind: 'audio', mime: 'audio/webm', dur: seconds },
+    }, `🎤 Sesli mesaj (${secs(seconds)})`);
+  };
+  rec.start();
+  showRecBar(true);
+  $('#rec-time').textContent = '0:00';
+  live.timer = setInterval(() => {
+    if (voiceRec !== live) return;
+    const s = Math.floor((Date.now() - live.start) / 1000);
+    $('#rec-time').textContent = secs(s);
+    if (s >= 90) stopVoice(true);
+  }, 250);
+}
+
+function stopVoice(send) {
+  const live = voiceRec;
+  if (!live) return;
+  live.cancelled = !send;
+  clearInterval(live.timer);
+  try {
+    if (live.recorder.state !== 'inactive') live.recorder.stop();
+  } catch (error) { /* yok */ }
+}
+
+/* --- video kaydı --- */
+async function openVideoRecorder() {
+  if (!state.peerName) {
+    toast('Önce bir sohbet seç');
+    return;
+  }
+  if (!canRecord()) {
+    toast('Bu cihaz video kaydını desteklemiyor');
+    return;
+  }
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+      audio: true,
+    });
+  } catch (error) {
+    toast('Kamera izni gerekli');
+    return;
+  }
+  videoRec = { stream, recorder: null, chunks: [], start: 0, cancelled: false };
+  $('#rec-preview').srcObject = stream;
+  $('#vrec-time').textContent = '0:00';
+  $('#vrec-start').hidden = false;
+  $('#vrec-stop').hidden = true;
+  $('#video-rec').hidden = false;
+}
+
+function startVideoRecording() {
+  const live = videoRec;
+  if (!live || live.recorder) return;
+  let recorder;
+  try {
+    recorder = startRecorder(live.stream, 'video');
+  } catch (error) {
+    toast('Video kaydı başlatılamadı');
+    return;
+  }
+  live.recorder = recorder;
+  live.chunks = [];
+  live.start = Date.now();
+  recorder.ondataavailable = (event) => {
+    if (event.data && event.data.size) live.chunks.push(event.data);
+  };
+  recorder.onstop = async () => {
+    live.stream.getTracks().forEach((t) => t.stop());
+    clearInterval(live.timer);
+    if (videoRec === live) videoRec = null;
+    $('#video-rec').hidden = true;
+    $('#rec-preview').srcObject = null;
+    if (live.cancelled) return;
+    const seconds = Math.max(1, Math.round((Date.now() - live.start) / 1000));
+    const blob = new Blob(live.chunks, { type: recorder.mimeType || 'video/webm' });
+    if (!blob.size) {
+      toast('Kayıt boş');
+      return;
+    }
+    const data = await blobToDataUrl(blob);
+    if (data.length > 2400000) {
+      toast('Video çok büyük, daha kısa dene');
+      return;
+    }
+    const friend = state.peerName;
+    if (!friend) return;
+    await sendMedia(friend, {
+      id: crypto.randomUUID(),
+      ts: Date.now(),
+      mime: 'video/webm',
+      dur: seconds,
+      data,
+      meta: { kind: 'video', mime: 'video/webm', dur: seconds },
+    }, `🎥 Video (${secs(seconds)})`);
+  };
+  recorder.start();
+  $('#vrec-start').hidden = true;
+  $('#vrec-stop').hidden = false;
+  live.timer = setInterval(() => {
+    if (videoRec !== live || !live.recorder) return;
+    const s = Math.floor((Date.now() - live.start) / 1000);
+    $('#vrec-time').textContent = secs(s);
+    if (s >= 12) stopVideoRecording(true);
+  }, 250);
+}
+
+function stopVideoRecording(send) {
+  const live = videoRec;
+  if (!live || !live.recorder || live.recorder.state === 'inactive') return;
+  live.cancelled = !send;
+  try {
+    live.recorder.stop();
+  } catch (error) { /* yok */ }
+}
+
+function cancelVideoRecorder() {
+  const live = videoRec;
+  if (!live) return;
+  if (live.recorder && live.recorder.state !== 'inactive') {
+    live.cancelled = true;
+    try {
+      live.recorder.stop();
+    } catch (error) { /* yok */ }
+    return;
+  }
+  live.stream.getTracks().forEach((t) => t.stop());
+  clearInterval(live.timer);
+  videoRec = null;
+  $('#rec-preview').srcObject = null;
+  $('#video-rec').hidden = true;
+}
+
+/* ---------- arama ---------- */
+async function startCall(video) {
+  const friend = state.peerName;
+  if (!friend) return;
+
+  if (!state.online[friend]) {
+    toast('Kişi çevrimdışı. Arama için uygulaması açık olmalı.');
+    return;
+  }
+
+  const room = String(100000 + Math.floor(Math.random() * 900000));
+
+  live.room = room;
+  live.friend = friend;
+  live.owner = true;
+  showLive();
+  $('#live-code').textContent = room;
+  $('#live-title').textContent = friendProfile(friend).alias || friend;
+  $('#live-sub').textContent = video ? 'Görüntülü arama' : 'Sesli arama';
+  setLiveStatus('Hazırlanıyor…');
+
+  live.local = await getLocalMedia(video);
+  if (live.local) {
+    const localVideo = $('#local-video');
+    localVideo.srcObject = live.local;
+    localVideo.muted = true;
+    localVideo.play().catch(() => {});
+  }
+
+  setupRtc(friend);
+
+  // Davet şifreli kuyruktan gider; mesaj gibi her zaman ulaşır.
+  const queued = await callSignal(friend, { kind: 'call', room, video });
+  if (!queued) {
+    setLiveStatus('Davet gönderilemedi. İnterneti kontrol et.');
+    toast('Davet gitmedi');
+    return;
+  }
+  setLiveStatus('Çalıyor… Kabul bekleniyor');
+  live.ringTimer = setTimeout(() => {
+    if (live.rtc && live.rtcId === friend && !live.rtcStarted) {
+      toast('Arama açılmadı');
+      hangUp();
+    }
+  }, 45000);
+}
+
+function showIncomingCall(name, room, video) {
+  state.incoming = { name, room, video };
+  avatarInto($('#incoming-art'), name, friendProfile(name));
+  $('#incoming-name').textContent = friendProfile(name).alias || name;
+  $('#incoming-kind').textContent = video ? 'Görüntülü arama' : 'Sesli arama';
+  $('#incoming').hidden = false;
+}
+
+async function acceptIncoming() {
+  const call = state.incoming;
+  $('#incoming').hidden = true;
+  state.incoming = null;
+  if (!call) return;
+
+  state.peerName = call.name;
+  $('#empty').hidden = true;
+  $('#convo').hidden = true;
+
+  live.room = call.room;
+  live.friend = call.name;
+  live.owner = false;
+  showLive();
+  $('#live-code').textContent = call.room;
+  $('#live-title').textContent = friendProfile(call.name).alias || call.name;
+  $('#live-sub').textContent = call.video ? 'Görüntülü arama' : 'Sesli arama';
+  setLiveStatus('Hazırlanıyor…');
+
+  live.local = await getLocalMedia(call.video);
+  if (live.local) {
+    const localVideo = $('#local-video');
+    localVideo.srcObject = live.local;
+    localVideo.muted = true;
+    localVideo.play().catch(() => {});
+  }
+
+  setupRtc(call.name);
+  setLiveStatus('Bağlanıyor…');
+  const sent = await callSignal(call.name, { kind: 'call-accept', room: call.room });
+  if (!sent) {
+    setLiveStatus('Kabul gönderilemedi. İnterneti kontrol et.');
+    return;
+  }
+  live.connectTimer = setTimeout(() => {
+    if (live.rtc && live.rtcId === call.name && !live.rtcRemoteSet) {
+      setLiveStatus('Arama kurulamadı. Tekrar dene.');
+    }
+  }, 15000);
+}
+
+async function rejectIncoming() {
+  const call = state.incoming;
+  $('#incoming').hidden = true;
+  state.incoming = null;
+  if (!call) return;
+  await callSignal(call.name, { kind: 'call-reject' });
+}
+
+/* ---------- konferans (WebRTC, en fazla 4 kişi) ---------- */
+const live = {
+  peer: null,
+  owner: false,
+  room: '',
+  myId: '',
+  local: null,
+  friend: null,
+  members: new Map(), // id -> ad
+  conns: new Map(), // owner: id -> veri bağlantısı
+  conn: null, // konuk: oda bağlantısı
+  calls: new Map(), // id -> medya bağlantısı
+  slots: new Map(), // id -> 1..3
+  media: new Map(), // id -> akış
+  aliases: new Map(), // id -> görünen ad
+  photos: new Map(), // id -> profil fotoğrafı
+  cam: new Map(), // id -> kamera açık mı
+  rejected: false, // oda dolu
+  rtc: null, // birebir arama: WebRTC bağlantısı
+  rtcId: '', // birebir arama: karşı tarafın Kanka adı
+  rtcStarted: false, // teklif gönderildi mi
+  rtcRemoteSet: false, // karşı tarafın oturumu kuruldu mu
+  ringTimer: null,
+  connectTimer: null,
+};
+
+/* ---------- birebir arama: sinyal şifreli kuyruktan ---------- */
+const RTC_CONFIG = {
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun.cloudflare.com:3478' },
+  ],
+};
+
+async function callSignal(friend, payload) {
+  const item = { ...payload, id: crypto.randomUUID(), ts: Date.now(), from: state.me.name };
+  return relaySend(friend, item).catch(() => false);
+}
+
+function clearCallTimers() {
+  clearTimeout(live.ringTimer);
+  clearTimeout(live.connectTimer);
+  live.ringTimer = null;
+  live.connectTimer = null;
+}
+
+function closeRtc() {
+  clearCallTimers();
+  const rtc = live.rtc;
+  live.rtc = null;
+  live.rtcId = '';
+  live.rtcStarted = false;
+  live.rtcRemoteSet = false;
+  if (!rtc) return;
+  rtc.onicecandidate = null;
+  rtc.ontrack = null;
+  rtc.onconnectionstatechange = null;
+  try { rtc.close(); } catch (error) { /* yok */ }
+}
+
+function setupRtc(friend) {
+  closeRtc();
+  const rtc = new RTCPeerConnection(RTC_CONFIG);
+  live.rtc = rtc;
+  live.rtcId = friend;
+  live.myId = state.me.name;
+  const profile = friendProfile(friend);
+  live.members.set(state.me.name, state.me.name);
+  live.members.set(friend, friend);
+  live.aliases.set(state.me.name, state.profile.alias || '');
+  live.aliases.set(friend, profile.alias || '');
+  live.photos.set(state.me.name, state.profile.photo || '');
+  live.photos.set(friend, profile.photo || '');
+  live.cam.set(state.me.name, localHasVideo());
+  live.cam.set(friend, true);
+
+  if (live.local) {
+    live.local.getTracks().forEach((track) => rtc.addTrack(track, live.local));
+  }
+
+  rtc.ontrack = (event) => {
+    if (live.rtc !== rtc) return;
+    const stream = event.streams[0] || new MediaStream([event.track]);
+    attachStream(friend, stream);
+  };
+
+  rtc.onconnectionstatechange = () => {
+    if (live.rtc !== rtc) return;
+    const status = rtc.connectionState;
+    if (status === 'connected') {
+      clearTimeout(live.connectTimer);
+      live.connectTimer = null;
+      setLiveStatus('Görüşme açık');
+    } else if (status === 'disconnected') {
+      setLiveStatus('Bağlantı zayıf…');
+    } else if (status === 'failed') {
+      setLiveStatus('Bağlantı kurulamadı. Tekrar dene.');
+    }
+  };
+
+  renderTiles();
+  return rtc;
+}
+
+/* Buz toplanmasını bekle (en çok 2,5 sn). Teklif tek istekle gitsin. */
+function waitIce(rtc, timeoutMs = 2500) {
+  return new Promise((resolve) => {
+    if (rtc.iceGatheringState === 'complete') {
+      resolve();
+      return;
+    }
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      rtc.removeEventListener('icegatheringstatechange', check);
+      clearTimeout(timer);
+      resolve();
+    };
+    const check = () => {
+      if (rtc.iceGatheringState === 'complete') finish();
+    };
+    rtc.addEventListener('icegatheringstatechange', check);
+    const timer = setTimeout(finish, timeoutMs);
+  });
+}
+
+async function sendCallOffer(friend) {
+  const rtc = live.rtc;
+  if (!rtc || live.rtcId !== friend || live.rtcStarted) return;
+  live.rtcStarted = true;
+  setLiveStatus('Bağlanıyor…');
+  try {
+    const offer = await rtc.createOffer();
+    await rtc.setLocalDescription(offer);
+    await waitIce(rtc);
+    await callSignal(friend, { kind: 'rtc-offer', room: live.room, sdp: String(rtc.localDescription.sdp || '') });
+  } catch (error) {
+    setLiveStatus('Arama kurulamadı. Tekrar dene.');
+  }
+}
+
+async function handleCallOffer(from, data) {
+  const rtc = live.rtc;
+  if (!rtc || live.rtcId !== from) return;
+  try {
+    await rtc.setRemoteDescription({ type: 'offer', sdp: String(data.sdp || '') });
+    live.rtcRemoteSet = true;
+    clearTimeout(live.connectTimer);
+    live.connectTimer = null;
+    const answer = await rtc.createAnswer();
+    await rtc.setLocalDescription(answer);
+    await waitIce(rtc);
+    await callSignal(from, { kind: 'rtc-answer', room: live.room, sdp: String(rtc.localDescription.sdp || '') });
+    setLiveStatus('Bağlanıyor…');
+  } catch (error) {
+    setLiveStatus('Arama kurulamadı. Tekrar dene.');
+  }
+}
+
+async function handleCallAnswer(from, data) {
+  const rtc = live.rtc;
+  if (!rtc || live.rtcId !== from) return;
+  try {
+    await rtc.setRemoteDescription({ type: 'answer', sdp: String(data.sdp || '') });
+    live.rtcRemoteSet = true;
+  } catch (error) {
+    setLiveStatus('Arama kurulamadı. Tekrar dene.');
+  }
+}
+
+function setLiveStatus(text) {
+  $('#live-status').textContent = text;
+}
+
+/** Kişi sınırı: birebir arama 2, konferans 4. */
+const liveCap = () => (live.friend ? 2 : 4);
+
+/** Yerel kameram açık ve görüntü veriyor mu? */
+function localHasVideo() {
+  const track = live.local && live.local.getVideoTracks()[0];
+  return Boolean(track && track.readyState === 'live' && track.enabled);
+}
+
+/** Karede görünecek ad: görünen ad varsa o, yoksa Kanka adı. */
+function liveName(id) {
+  if (id === live.myId) return state.profile.alias || state.me.name;
+  return live.aliases.get(id) || live.members.get(id) || 'Katılımcı';
+}
+
+/** Karede görünecek profil: önce odadaki bilgi, yoksa arkadaş önbelleği. */
+function liveProfile(id) {
+  if (id === live.myId) return state.profile;
+  const alias = live.aliases.get(id) || '';
+  const photo = live.photos.get(id) || '';
+  if (alias || photo) return { alias, photo };
+  const name = live.members.get(id);
+  return name && isFriend(name) ? friendProfile(name) : { alias: '', photo: '' };
+}
+
+function slotId(slot) {
+  for (const [id, value] of live.slots) {
+    if (value === slot) return id;
+  }
+  return null;
+}
+
+function sendCamState(on) {
+  if (!live.myId) return;
+  const payload = { kind: 'cam', id: live.myId, on };
+  if (live.owner) {
+    live.conns.forEach((conn) => {
+      try { conn.send(payload); } catch (error) { /* yok */ }
+    });
+  } else if (live.conn) {
+    try { live.conn.send(payload); } catch (error) { /* yok */ }
+  }
+}
+
+async function getLocalMedia(wantVideo) {
+  try {
+    return await navigator.mediaDevices.getUserMedia({ audio: true, video: wantVideo });
+  } catch (error) {
+    try {
+      return await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+    } catch (error2) {
+      return null;
+    }
+  }
+}
+
+function showLive() {
+  clearFeedMedia();
+  $('#empty').hidden = true;
+  $('#convo').hidden = true;
+  $('#live').hidden = false;
+  $('#live-join').hidden = true;
+  $('#live-room').hidden = false;
+  syncChatMode();
+  if (window.matchMedia('(max-width: 900px)').matches) {
+    $('#app').classList.remove('list-open');
+  }
+}
+
+function closeLive() {
+  leaveLive();
+  $('#live').hidden = true;
+  if (state.peerName) $('#convo').hidden = false;
+  else $('#empty').hidden = false;
+  syncChatMode();
+  if (state.peerName) markChatRead(state.peerName);
+}
+
+function setTileAvatar(tile, name, profile) {
+  const holder = tile.querySelector('.tile-avatar');
+  if (!holder) return;
+  avatarInto(holder, name, profile);
+}
+
+function renderTiles() {
+  const used = new Set(live.slots.values());
+  const visible = [];
+
+  // Kendi karem: kamera kapalıysa veya sesli aramadaysa profil fotoğrafı görünür.
+  const local = document.querySelector('.video-tile[data-slot="0"]');
+  if (local) {
+    local.hidden = false;
+    local.classList.remove('wide');
+    local.classList.toggle('no-video', !localHasVideo());
+    setTileAvatar(local, state.me.name, state.profile);
+    visible.push(local);
+  }
+
+  for (let i = 1; i <= 3; i++) {
+    const tile = document.querySelector(`.video-tile[data-slot="${i}"]`);
+    if (!tile) continue;
+    const busy = used.has(i);
+    tile.hidden = !busy;
+    tile.classList.remove('wide');
+    if (busy) {
+      const id = slotId(i);
+      const stream = id ? live.media.get(id) : null;
+      const track = stream && stream.getVideoTracks ? stream.getVideoTracks()[0] : null;
+      const hasVideo = Boolean(track && track.readyState === 'live');
+      const camOn = live.cam.has(id) ? Boolean(live.cam.get(id)) : hasVideo;
+      tile.classList.toggle('no-video', !(hasVideo && camOn));
+      setTileAvatar(tile, live.members.get(id) || 'Katılımcı', liveProfile(id));
+      const label = document.getElementById(`remote-label-${i}`);
+      if (label) label.textContent = liveName(id);
+      visible.push(tile);
+    } else {
+      tile.classList.remove('no-video');
+      const video = document.getElementById(`remote-video-${i}`);
+      if (video) video.srcObject = null;
+      const label = document.getElementById(`remote-label-${i}`);
+      if (label) label.textContent = 'Bekleniyor…';
+    }
+  }
+  // Üç kişi: üçüncü kare altta geniş durur.
+  if (visible.length === 3) visible[2].classList.add('wide');
+  const grid = $('#video-grid');
+  if (grid) grid.dataset.count = String(Math.max(1, visible.length));
+}
+
+function leaveLive() {
+  closeRtc();
+  live.calls.forEach((call) => {
+    try { call.close(); } catch (error) { /* yok */ }
+  });
+  live.conns.forEach((conn) => {
+    try { conn.close(); } catch (error) { /* yok */ }
+  });
+  if (live.conn) {
+    try { live.conn.close(); } catch (error) { /* yok */ }
+  }
+  if (live.peer) {
+    try { live.peer.destroy(); } catch (error) { /* yok */ }
+  }
+  if (live.local) live.local.getTracks().forEach((track) => track.stop());
+
+  live.peer = null;
+  live.owner = false;
+  live.room = '';
+  live.myId = '';
+  live.local = null;
+  live.friend = null;
+  live.conn = null;
+  live.rejected = false;
+  live.members.clear();
+  live.conns.clear();
+  live.calls.clear();
+  live.slots.clear();
+  live.media.clear();
+  live.aliases.clear();
+  live.photos.clear();
+  live.cam.clear();
+
+  $('#local-video').srcObject = null;
+  for (let i = 1; i <= 3; i++) {
+    const video = document.getElementById(`remote-video-${i}`);
+    if (video) video.srcObject = null;
+    const label = document.getElementById(`remote-label-${i}`);
+    if (label) label.textContent = 'Bekleniyor…';
+  }
+  renderTiles();
+  $('#live-mute').classList.remove('off');
+  $('#live-cam').classList.remove('off');
+  $('#live-join').hidden = false;
+  $('#live-room').hidden = true;
+  setLiveStatus('Oda hazırlanıyor…');
+}
+
+function rosterArray() {
+  return [...live.members.entries()].map(([id, name]) => ({
+    id,
+    name,
+    alias: id === live.myId ? state.profile.alias || '' : (live.aliases.get(id) || ''),
+    photo: id === live.myId ? state.profile.photo || '' : (live.photos.get(id) || ''),
+    cam: live.cam.has(id) ? Boolean(live.cam.get(id)) : true,
+  }));
+}
+
+function memberName(id) {
+  return live.members.get(id) || 'Katılımcı';
+}
+
+function slotFor(id) {
+  if (live.slots.has(id)) return live.slots.get(id);
+  const used = new Set(live.slots.values());
+  for (let i = 1; i <= 3; i++) {
+    if (!used.has(i)) {
+      live.slots.set(id, i);
+      return i;
+    }
+  }
+  return 1;
+}
+
+function releaseSlot(id) {
+  const slot = live.slots.get(id);
+  live.slots.delete(id);
+  live.media.delete(id);
+  renderTiles();
+  if (slot) renderTiles();
+}
+
+function attachStream(id, stream) {
+  live.media.set(id, stream);
+  const slot = slotFor(id);
+  const video = document.getElementById(`remote-video-${slot}`);
+  if (!video) return;
+  video.srcObject = stream;
+  video.play().catch(() => {});
+  const label = document.getElementById(`remote-label-${slot}`);
+  if (label) label.textContent = memberName(id);
+  renderTiles();
+}
+
+function bindCall(call) {
+  const id = call.peer;
+  live.calls.set(id, call);
+  call.on('stream', (stream) => attachStream(id, stream));
+  call.on('close', () => {
+    live.calls.delete(id);
+    releaseSlot(id);
+  });
+  call.on('error', () => { /* bağlantı düştü */ });
+}
+
+function answerCall(call) {
+  if (live.local) call.answer(live.local);
+  else call.answer();
+  bindCall(call);
+}
+
+function callPeer(id) {
+  if (!live.local || live.calls.has(id) || !live.peer) return;
+  try {
+    bindCall(live.peer.call(id, live.local));
+  } catch (error) {
+    /* bağlantı kurulamadı */
+  }
+}
+
+function applyRoster(members) {
+  const ids = new Set(members.map((m) => m.id));
+
+  [...live.members.keys()].forEach((id) => {
+    if (ids.has(id)) return;
+    live.members.delete(id);
+    const call = live.calls.get(id);
+    if (call) {
+      try { call.close(); } catch (error) { /* yok */ }
+      live.calls.delete(id);
+    }
+    releaseSlot(id);
+  });
+
+  members.forEach((member) => {
+    live.members.set(member.id, String(member.name || 'Katılımcı'));
+    if (member.alias !== undefined) live.aliases.set(member.id, cleanAlias(member.alias));
+    if (member.photo !== undefined) live.photos.set(member.id, cleanPhoto(member.photo));
+    if (typeof member.cam === 'boolean') live.cam.set(member.id, member.cam);
+  });
+  renderTiles();
+
+  const active = live.calls.size;
+  setLiveStatus(`${live.members.size}/${liveCap()} kişi · ${active > 0 ? 'görüşme açık' : 'bekleniyor'}`);
+
+  // Eşleşme kuralı: küçük kimlik büyük olana bağlanır. Böylece çift arama olmaz.
+  members.forEach((member) => {
+    if (member.id === live.myId) return;
+    if (live.calls.has(member.id)) return;
+    if (live.myId && live.myId < member.id) callPeer(member.id);
+  });
+}
+
+function broadcastRoom(payload) {
+  live.conns.forEach((conn) => {
+    try { conn.send(payload); } catch (error) { /* yok */ }
+  });
+}
+
+function broadcastRoster() {
+  broadcastRoom({ kind: 'roster', members: rosterArray() });
+}
+
+function bindRoomConn(conn) {
+  conn.on('data', (data) => {
+    if (!data) return;
+
+    // Kamera aç/kapa haberi: odadaki herkese dağıt.
+    if (data.kind === 'cam') {
+      const id = conn._memberId;
+      if (!id) return;
+      live.cam.set(id, Boolean(data.on));
+      broadcastRoom({ kind: 'cam', id, on: Boolean(data.on) });
+      renderTiles();
+      return;
+    }
+
+    if (data.kind !== 'join') return;
+
+    if (!live.members.has(data.id) && live.members.size >= 4) {
+      try { conn.send({ kind: 'full' }); } catch (error) { /* yok */ }
+      conn.close();
+      return;
+    }
+
+    conn._memberId = data.id;
+    live.conns.set(data.id, conn);
+    live.members.set(data.id, String(data.name || 'Katılımcı'));
+    live.aliases.set(data.id, cleanAlias(data.alias));
+    live.photos.set(data.id, cleanPhoto(data.photo));
+    live.cam.set(data.id, Boolean(data.cam));
+
+    try {
+      conn.send({ kind: 'roster', members: rosterArray() });
+    } catch (error) { /* yok */ }
+
+    applyRoster(rosterArray());
+    broadcastRoster();
+  });
+
+  conn.on('close', () => {
+    const id = conn._memberId;
+    if (!id) return;
+    live.conns.delete(id);
+    live.members.delete(id);
+    const call = live.calls.get(id);
+    if (call) {
+      try { call.close(); } catch (error) { /* yok */ }
+      live.calls.delete(id);
+    }
+    releaseSlot(id);
+    applyRoster(rosterArray());
+    broadcastRoster();
+  });
+}
+
+function startAsOwner(room, wantVideo, friend) {
+  live.owner = true;
+  const peerId = 'knk-room-' + room;
+  const peer = new Peer(peerId, PEER_OPTIONS);
+  live.peer = peer;
+
+  return new Promise((resolve) => {
+    let done = false;
+    const settle = () => {
+      if (done) return;
+      done = true;
+      resolve();
+    };
+
+    peer.on('open', () => {
+      live.myId = peerId;
+      live.members.set(peerId, state.me.name);
+      live.cam.set(peerId, localHasVideo());
+      renderTiles();
+      setLiveStatus(`Oda açık · 1/${liveCap()} kişi`);
+      settle();
+    });
+
+    peer.on('error', (error) => {
+      if (error.type === 'unavailable-id') {
+        // Oda zaten açık: konuk olarak katıl.
+        peer.destroy();
+        startAsGuest(room, wantVideo, friend).then(resolve);
+        return;
+      }
+      if (error.type === 'peer-unavailable') return;
+      setLiveStatus('Bağlantı hatası: ' + error.type);
+      settle();
+    });
+
+    peer.on('call', answerCall);
+    peer.on('connection', bindRoomConn);
+  });
+}
+
+function startAsGuest(room, wantVideo, friend) {
+  live.owner = false;
+  const peer = new Peer(PEER_OPTIONS);
+  live.peer = peer;
+
+  return new Promise((resolve) => {
+    let done = false;
+    const settle = () => {
+      if (done) return;
+      done = true;
+      resolve();
+    };
+
+    peer.on('open', (id) => {
+      live.myId = id;
+      live.cam.set(id, localHasVideo());
+      renderTiles();
+      setLiveStatus('Odaya katılınıyor…');
+
+      const conn = peer.connect('knk-room-' + room, { reliable: true });
+      live.conn = conn;
+
+      conn.on('open', () => {
+        conn.send({
+          kind: 'join',
+          id,
+          name: state.me.name,
+          alias: state.profile.alias || '',
+          photo: state.profile.photo || '',
+          cam: localHasVideo(),
+        });
+        setLiveStatus(`1/${liveCap()} kişi · bekleniyor`);
+        settle();
+      });
+
+      conn.on('data', (data) => {
+        if (!data) return;
+        if (data.kind === 'roster') applyRoster(data.members);
+        else if (data.kind === 'cam') {
+          live.cam.set(data.id, Boolean(data.on));
+          renderTiles();
+        } else if (data.kind === 'full') {
+          live.rejected = true;
+          setLiveStatus('Oda dolu · en fazla 4 kişi');
+        }
+      });
+
+      conn.on('close', () => {
+        if (live.rejected) {
+          setLiveStatus('Oda dolu · en fazla 4 kişi');
+          setTimeout(() => {
+            live.rejected = false;
+            closeLive();
+          }, 2200);
+          return;
+        }
+        live.members.clear();
+        live.calls.forEach((call) => {
+          try { call.close(); } catch (error) { /* yok */ }
+        });
+        live.calls.clear();
+        live.slots.clear();
+        live.aliases.clear();
+        live.photos.clear();
+        const mine = live.myId;
+        live.cam.clear();
+        if (mine) live.cam.set(mine, localHasVideo());
+        renderTiles();
+        setLiveStatus('Oda kapandı');
+      });
+
+      conn.on('error', () => setLiveStatus('Odaya bağlanılamadı'));
+      setTimeout(settle, 4000);
+    });
+
+    peer.on('error', (error) => {
+      if (error.type === 'peer-unavailable') {
+        setLiveStatus('Oda bulunamadı. Kodu kontrol et.');
+        settle();
+        return;
+      }
+      setLiveStatus('Bağlantı hatası: ' + error.type);
+      settle();
+    });
+
+    peer.on('call', answerCall);
+    setTimeout(settle, 8000);
+  });
+}
+
+async function openLiveRoom(room, role, wantVideo, friend) {
+  live.room = room;
+  live.friend = friend || null;
+  showLive();
+  $('#live-code').textContent = room;
+  $('#live-title').textContent = friend ? (friendProfile(friend).alias || friend) : 'Konferans';
+  setLiveStatus('Hazırlanıyor…');
+
+  live.local = await getLocalMedia(wantVideo);
+  if (live.local) {
+    const localVideo = $('#local-video');
+    localVideo.srcObject = live.local;
+    localVideo.muted = true;
+    localVideo.play().catch(() => {});
+  }
+
+  if (role === 'host') await startAsOwner(room, wantVideo, friend);
+  else await startAsGuest(room, wantVideo, friend);
+
+  renderTiles();
+}
+
+/* Arama bağlantısını kapat ve karşı tarafa haber ver. */
+async function hangUp() {
+  const friend = live.friend;
+  if (friend) await callSignal(friend, { kind: 'call-end' });
+  closeLive();
+}
+
+function toggleLiveMute() {
+  const track = live.local && live.local.getAudioTracks()[0];
+  if (!track) {
+    toast('Mikrofon bulunamadı');
+    return;
+  }
+  track.enabled = !track.enabled;
+  $('#live-mute').classList.toggle('off', !track.enabled);
+  toast(track.enabled ? 'Mikrofon açık' : 'Mikrofon kapalı');
+}
+
+function toggleLiveCam() {
+  const track = live.local && live.local.getVideoTracks()[0];
+  if (!track) {
+    toast('Kamera bulunamadı');
+    return;
+  }
+  track.enabled = !track.enabled;
+  $('#live-cam').classList.toggle('off', !track.enabled);
+  toast(track.enabled ? 'Kamera açık' : 'Kamera kapalı');
+  live.cam.set(live.myId, track.enabled);
+  sendCamState(track.enabled);
+  if (live.rtc && live.rtcId) callSignal(live.rtcId, { kind: 'call-cam', on: track.enabled });
+  renderTiles();
+}
+
+/* ---------- belgeler ve bilgi (yalnız yerel) ---------- */
+function docsFor(friend) {
+  state.docs[friend] ??= [
+    { id: 'd1', title: 'Toplantı notları', body: 'Bu belge yalnız bu cihazda durur.\n', updated: 'az önce' },
+  ];
+  return state.docs[friend];
+}
+
+function renderDocs(friend) {
+  const box = $('#docs');
+  box.innerHTML = '';
+
+  docsFor(friend).forEach((doc) => {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'doc-card';
+    card.innerHTML = `<div class="ico">▤</div><div class="grow"><strong>${doc.title}</strong><small>${doc.updated}</small></div>`;
+    card.addEventListener('click', () => editDoc(friend, doc.id));
+    box.append(card);
+  });
+
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'doc-card';
+  add.innerHTML = '<div class="ico">+</div><div class="grow"><strong>Yeni belge</strong><small>yalnız bu cihazda</small></div>';
+  add.addEventListener('click', () => {
+    const doc = { id: `d${Date.now()}`, title: 'Yeni belge', body: '', updated: 'az önce' };
+    docsFor(friend).unshift(doc);
+    renderDocs(friend);
+    editDoc(friend, doc.id);
+  });
+  box.append(add);
+}
+
+function editDoc(friend, id) {
+  const doc = docsFor(friend).find((d) => d.id === id);
+  if (!doc) return;
+  $('#docs').hidden = true;
+  $('#doc-editor').hidden = false;
+  $('#doc-title').value = doc.title;
+  $('#doc-body').value = doc.body;
+  $('#doc-editor').dataset.id = id;
+  $('#doc-editor').dataset.friend = friend;
+  $('#doc-body').focus();
+}
+
+function saveDoc() {
+  const editor = $('#doc-editor');
+  const friend = editor.dataset.friend;
+  const doc = docsFor(friend).find((d) => d.id === editor.dataset.id);
+  if (!doc) return;
+  doc.title = $('#doc-title').value.trim() || 'Adsız belge';
+  doc.body = $('#doc-body').value;
+  doc.updated = 'az önce kaydedildi';
+  editor.hidden = true;
+  $('#docs').hidden = false;
+  renderDocs(friend);
+  toast('Belge kaydedildi (yalnız bu cihaz)');
+}
+
+function renderPerms(friend) {
+  const box = $('#perms');
+  box.innerHTML = '';
+  const rows = [
+    ['Kimlik', 'Kullanıcı adı adres, cihaz parmak izi kimlik'],
+    ['Bağlantı', 'WebRTC · DTLS ile şifreli'],
+    ['Mesaj kaydı', 'Yalnız bu iki cihazda'],
+    ['Sunucu', 'İçerik görmez, kayıt tutmaz'],
+    ['Çevrimdışı mesaj', 'Yok: iki taraf da açık olmalı'],
+  ];
+  rows.forEach(([title, desc]) => {
+    const row = document.createElement('div');
+    row.className = 'perm';
+    row.innerHTML = `<div class="grow"><strong>${title}</strong><small class="role">${desc}</small></div>`;
+    box.append(row);
+  });
+}
+
+/* ---------- sosyal akış ---------- */
+const FEED_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🔥'];
+const FEED_MAX_POSTS = 60;
+const FEED_MAX_COMMENTS = 100;
+let feedObserver = null;
+let feedAdding = false;
+const feedRepairTried = new Set();
+
+function feedKey(friend) {
+  return `kanka.feed.${state.me.name}.${friend}`;
+}
+function feedCleanBody(value) {
+  return String(value || '')
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')
+    .trim()
+    .slice(0, 300);
+}
+function feedInfo(platform, label, embed, shape, href) {
+  return { platform, label, embed, shape, href, vertical: shape === 'vertical' };
+}
+
+/* Desteklenen sosyal medya linkini platform, gömme adresi ve biçime çevir. */
+function socialUrlInfo(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return null;
+  let candidate = '';
+  const match = text.match(/https?:\/\/[^\s<>"']+/i);
+  if (match) candidate = match[0];
+  else if (/^[\w.-]+\.[a-z]{2,}(\/|\?|$)/i.test(text)) candidate = text.split(/\s+/)[0];
+  candidate = candidate.replace(/[),.;!?]+$/, '');
+  if (!candidate) return null;
+  let u;
+  try { u = new URL(candidate); } catch (error) { return null; }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+  const host = u.hostname.toLowerCase().replace(/^(www\.|m\.|mobile\.|web\.)/, '');
+  const path = u.pathname.replace(/\/+$/, '') || '';
+
+  // YouTube: watch, youtu.be, shorts, live, embed
+  if (host === 'youtu.be') {
+    const id = path.split('/')[1] || '';
+    if (/^[A-Za-z0-9_-]{6,20}$/.test(id)) {
+      return feedInfo('youtube', 'YouTube', `https://www.youtube.com/embed/${id}?autoplay=1&mute=1&playsinline=1&rel=0&loop=1&playlist=${id}`, 'wide', `https://www.youtube.com/watch?v=${id}`);
+    }
+  }
+  if (host === 'youtube.com' || host === 'music.youtube.com' || host === 'youtube-nocookie.com') {
+    let id = '';
+    if (path === '/watch') id = u.searchParams.get('v') || '';
+    else {
+      const m = path.match(/^\/(shorts|live|embed|v)\/([A-Za-z0-9_-]{6,20})/);
+      if (m) id = m[2];
+    }
+    if (/^[A-Za-z0-9_-]{6,20}$/.test(id)) {
+      const vertical = /^\/shorts\//.test(path);
+      return feedInfo('youtube', 'YouTube', `https://www.youtube.com/embed/${id}?autoplay=1&mute=1&playsinline=1&rel=0&loop=1&playlist=${id}`, vertical ? 'vertical' : 'wide', `https://www.youtube.com/watch?v=${id}`);
+    }
+  }
+
+  // TikTok: /@kullanici/video/ID veya /photo/ID
+  if (host === 'tiktok.com') {
+    const m = u.pathname.match(/\/(?:video|photo|embed\/v2|player\/v1)\/(\d{6,25})/) || u.pathname.match(/\/(\d{6,25})(?:\/|$)/);
+    const id = m ? m[1] : '';
+    if (/^\d{6,25}$/.test(id)) {
+      return feedInfo('tiktok', 'TikTok', `https://www.tiktok.com/player/v1/${id}?autoplay=1&muted=1&loop=1&controls=1&rel=0&description=0&music_info=0`, 'vertical', `https://www.tiktok.com/player/v1/${id}`);
+    }
+  }
+
+  // Instagram: reel, p, tv
+  if (host === 'instagram.com' || host === 'instagr.am') {
+    const m = u.pathname.match(/\/(reel|reels|p|tv)\/([A-Za-z0-9_-]{5,20})/);
+    if (m) {
+      const kind = m[1] === 'reels' ? 'reel' : m[1];
+      const code = m[2];
+      const href = `https://www.instagram.com/${kind}/${code}/`;
+      const embed = `https://www.instagram.com/${kind}/${code}/embed/`;
+      return feedInfo('instagram', 'Instagram', embed, kind === 'reel' ? 'vertical' : 'portrait', href);
+    }
+  }
+
+  // Facebook: video, watch, reel, share
+  if (host === 'facebook.com' || host === 'fb.watch' || host === 'fb.me') {
+    const isVideo = host === 'fb.watch' || host === 'fb.me' || /\/(watch|reel|reels|videos?|video|share)\b/i.test(u.pathname) || u.searchParams.has('v');
+    if (isVideo) {
+      let href = u.href;
+      if (host === 'facebook.com') {
+        if (path === '/watch' && u.searchParams.get('v')) href = `https://www.facebook.com/watch/?v=${encodeURIComponent(u.searchParams.get('v'))}`;
+        else if (path === '/video.php' && u.searchParams.get('v')) href = `https://www.facebook.com/video.php?v=${encodeURIComponent(u.searchParams.get('v'))}`;
+        else href = `https://www.facebook.com${u.pathname}`;
+      }
+      const embed = `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(href)}&show_text=false&autoplay=true&allowfullscreen=true`;
+      const vertical = /\/reels?\//i.test(u.pathname);
+      return feedInfo('facebook', 'Facebook', embed, vertical ? 'vertical' : 'wide', href);
+    }
+  }
+
+  // X / Twitter: /kullanici/status/ID
+  if (host === 'x.com' || host === 'twitter.com') {
+    const m = u.pathname.match(/\/status(?:es)?\/(\d{8,25})/);
+    if (m) {
+      const id = m[1];
+      return feedInfo('x', 'X', `https://platform.twitter.com/embed/Tweet.html?id=${id}&theme=dark&dnt=true`, 'tweet', `https://x.com/i/web/status/${id}`);
+    }
+  }
+  return null;
+}
+
+function socialHostInfo(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return null;
+  const match = text.match(/https?:\/\/[^\s<>"']+/i);
+  let candidate = match ? match[0] : text.split(/\s+/)[0];
+  candidate = candidate.replace(/[),.;!?]+$/, '');
+  if (!/^https?:\/\//i.test(candidate)) candidate = `https://${candidate}`;
+  try {
+    const u = new URL(candidate);
+    return { host: u.hostname.toLowerCase(), href: u.href, path: u.pathname };
+  } catch (error) { return null; }
+}
+function socialResolvable(raw) {
+  const meta = socialHostInfo(raw);
+  if (!meta) return false;
+  return /(^|\.)(tiktok\.com|instagram\.com|instagr\.am|facebook\.com|fb\.watch|fb\.me|x\.com|twitter\.com|t\.co|youtu\.be|youtube\.com)$/i.test(meta.host);
+}
+function feedNeedsResolve(raw) {
+  const meta = socialHostInfo(raw);
+  if (!meta) return false;
+  const host = meta.host.replace(/^(www\.|m\.|mobile\.|web\.)/, '');
+  if (/^(vm\.|vt\.)tiktok\.com$/.test(host) || host === 't.co' || host === 'fb.watch' || host === 'fb.me' || host === 'instagr.am') return true;
+  if (/(^|\.)tiktok\.com$/.test(host) && /^\/t\//.test(meta.path)) return true;
+  if (/(^|\.)facebook\.com$/.test(host) && /^\/share\//.test(meta.path)) return true;
+  return false;
+}
+/* Facebook paylaşım/kısa linkleri gömülemez; yalnız gerçek video adresi gömülür. */
+function feedInfoEmbeddable(info) {
+  if (!info) return false;
+  if (info.platform !== 'facebook') return true;
+  try {
+    const u = new URL(info.href);
+    const host = u.hostname.toLowerCase().replace(/^(www\.|m\.|mobile\.|web\.)/, '');
+    if (host !== 'facebook.com') return false;
+    if (/^\/share\//i.test(u.pathname)) return false;
+    return /^\/watch(\/|$)/i.test(u.pathname) || /^\/video\.php$/i.test(u.pathname) || /\/(reel|reels|videos?)\/[A-Za-z0-9]+/i.test(u.pathname);
+  } catch (error) { return false; }
+}
+async function resolveSocialLink(raw) {
+  if (!socialResolvable(raw)) return '';
+  const meta = socialHostInfo(raw);
+  if (!meta) return '';
+  try {
+    const res = await fetch(`/api/resolve?url=${encodeURIComponent(meta.href)}`, { cache: 'no-store' });
+    if (!res.ok) return '';
+    const data = await res.json();
+    return data && typeof data.url === 'string' ? data.url : '';
+  } catch (error) { return ''; }
+}
+
+function cleanFeedComment(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = String(raw.id || '').slice(0, 80);
+  const body = feedCleanBody(raw.body);
+  const from = normalizeName(raw.from || '');
+  if (!id || !body || !from) return null;
+  return { id, from, name: cleanAlias(raw.name), body, ts: Number(raw.ts) || Date.now() };
+}
+function cleanFeedPost(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = String(raw.id || '').slice(0, 80);
+  const from = normalizeName(raw.from || '');
+  const info = socialUrlInfo(raw.url);
+  if (!id || !from || !info) return null;
+  const post = {
+    id, from,
+    url: info.href,
+    name: cleanAlias(raw.name),
+    ts: Number(raw.ts) || Date.now(),
+    comments: [],
+    likes: [],
+    reactions: {},
+  };
+  if (Array.isArray(raw.comments)) {
+    raw.comments.slice(-FEED_MAX_COMMENTS).forEach((c) => {
+      const item = cleanFeedComment(c);
+      if (item && !post.comments.some((x) => x.id === item.id)) post.comments.push(item);
+    });
+  }
+  if (Array.isArray(raw.likes)) {
+    post.likes = [...new Set(raw.likes.map((n) => normalizeName(n)).filter(Boolean))];
+  }
+  if (raw.reactions && typeof raw.reactions === 'object') {
+    FEED_EMOJIS.forEach((emoji) => {
+      const list = raw.reactions[emoji];
+      if (!Array.isArray(list)) return;
+      const people = [...new Set(list.map((n) => normalizeName(n)).filter(Boolean))];
+      if (people.length) post.reactions[emoji] = people;
+    });
+  }
+  return post;
+}
+function feedFor(friend) {
+  if (!state.feeds[friend]) {
+    let saved = [];
+    try { saved = JSON.parse(localStorage.getItem(feedKey(friend))) || []; } catch (error) { saved = []; }
+    state.feeds[friend] = Array.isArray(saved) ? saved.map(cleanFeedPost).filter(Boolean).slice(0, FEED_MAX_POSTS) : [];
+  }
+  return state.feeds[friend];
+}
+function saveFeed(friend) {
+  if (feedFor(friend).length > FEED_MAX_POSTS) state.feeds[friend] = state.feeds[friend].slice(0, FEED_MAX_POSTS);
+  try { localStorage.setItem(feedKey(friend), JSON.stringify(state.feeds[friend])); } catch (error) { /* yok */ }
+}
+function feedPost(friend, id) {
+  return feedFor(friend).find((p) => p.id === id) || null;
+}
+function feedAuthor(friend, item) {
+  const name = item.from === state.me.name ? state.me.name : normalizeName(item.from || '') || friend;
+  const profile = friendProfile(name);
+  return (profile && profile.alias) || item.name || name;
+}
+function feedTime(ts) {
+  const date = new Date(ts);
+  const now = new Date();
+  if (date.toDateString() === now.toDateString()) return clock(ts);
+  const day = String(date.getDate()).padStart(2, '0');
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  return `${day}.${month} ${clock(ts)}`;
+}
+async function feedSend(friend, payload) {
+  const packet = { ...payload, id: payload.id || crypto.randomUUID() };
+  // Yeni video bildirimi: sessiz değil. Karşı taraf kapalıysa sunucu bildirim gönderir.
+  const silent = payload.kind !== 'feed-post';
+  let queued = false;
+  try { queued = await relaySend(friend, packet, silent); } catch (error) { queued = false; }
+  sendTo(friend, { ...packet, from: state.me.name }).catch(() => {});
+  return queued;
+}
+
+function feedPanelActive() {
+  const panel = document.querySelector('.panel[data-panel="feed"]');
+  return Boolean(panel && panel.classList.contains('active'));
+}
+function clearFeedMedia() {
+  if (feedObserver) { feedObserver.disconnect(); feedObserver = null; }
+  const box = $('#feed');
+  if (box) box.innerHTML = '';
+}
+function loadFeedFrame(frame) {
+  const iframe = frame.querySelector('iframe[data-src]');
+  if (!iframe) return;
+  const src = iframe.dataset.src;
+  delete iframe.dataset.src;
+  iframe.src = src;
+  frame.classList.add('loaded');
+}
+function observeFeedFrames() {
+  const box = $('#feed');
+  if (!box) return;
+  const frames = [...box.querySelectorAll('.feed-frame:not(.loaded)')];
+  if (!frames.length) return;
+  if (!('IntersectionObserver' in window)) {
+    frames.forEach(loadFeedFrame);
+    return;
+  }
+  if (!feedObserver) {
+    feedObserver = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (!entry.isIntersecting) return;
+        loadFeedFrame(entry.target);
+        if (feedObserver) feedObserver.unobserve(entry.target);
+      });
+    }, { root: box, rootMargin: '280px 0px', threshold: 0.01 });
+  }
+  frames.forEach((frame) => feedObserver.observe(frame));
+}
+function feedCardEl(postId) {
+  return [...document.querySelectorAll('#feed .feed-post')].find((el) => el.dataset.id === postId) || null;
+}
+function updateFeedActions(el, post) {
+  const like = el.querySelector('.feed-like');
+  if (like) {
+    const liked = post.likes.includes(state.me.name);
+    like.classList.toggle('active', liked);
+    like.setAttribute('aria-pressed', String(liked));
+    like.textContent = '';
+    like.append(document.createTextNode(liked ? '❤️ Beğendin' : '🤍 Beğen'));
+    const count = document.createElement('span');
+    count.className = 'count';
+    count.textContent = String(post.likes.length);
+    like.append(count);
+  }
+  el.querySelectorAll('.feed-emoji').forEach((btn) => {
+    const emoji = btn.dataset.emoji;
+    const people = post.reactions[emoji] || [];
+    const mine = people.includes(state.me.name);
+    btn.classList.toggle('active', mine);
+    btn.setAttribute('aria-pressed', String(mine));
+    btn.textContent = emoji;
+    if (people.length) {
+      const small = document.createElement('small');
+      small.textContent = String(people.length);
+      btn.append(small);
+    }
+  });
+}
+function updateFeedComments(el, friend, post) {
+  const box = el.querySelector('.feed-comments');
+  if (!box) return;
+  box.innerHTML = '';
+  post.comments.forEach((comment) => {
+    const row = document.createElement('div');
+    row.className = 'feed-comment';
+    const who = document.createElement('strong');
+    who.textContent = feedAuthor(friend, comment);
+    const text = document.createElement('span');
+    text.textContent = comment.body;
+    const time = document.createElement('small');
+    time.textContent = feedTime(comment.ts);
+    row.append(who, text, time);
+    box.append(row);
+  });
+}
+function refreshFeedPost(friend, postId) {
+  if (state.peerName !== friend || !feedPanelActive()) return;
+  const el = feedCardEl(postId);
+  const post = feedPost(friend, postId);
+  if (!el || !post) return;
+  updateFeedActions(el, post);
+  updateFeedComments(el, friend, post);
+}
+function removeFeedCard(friend, postId) {
+  if (state.peerName !== friend || !feedPanelActive()) return;
+  const el = feedCardEl(postId);
+  if (el) el.remove();
+  if (!feedFor(friend).length) renderFeed(friend);
+}
+function prependFeedPost(friend, post) {
+  if (state.peerName !== friend || !feedPanelActive()) return;
+  const box = $('#feed');
+  if (!box) return;
+  if (!feedFor(friend).length || box.querySelector('.feed-empty')) { renderFeed(friend); return; }
+  const el = feedPostElement(friend, post);
+  if (!el) return;
+  box.prepend(el);
+  observeFeedFrames();
+  box.scrollTop = 0;
+}
+
+function feedPostElement(friend, post) {
+  const info = socialUrlInfo(post.url);
+  if (!info) return null;
+  const article = document.createElement('article');
+  article.className = 'feed-post';
+  article.dataset.id = post.id;
+
+  const head = document.createElement('div');
+  head.className = 'feed-head';
+  const badge = document.createElement('span');
+  badge.className = `feed-badge ${info.platform}`;
+  badge.textContent = info.label;
+  const author = document.createElement('span');
+  author.className = 'feed-author';
+  author.textContent = `${feedAuthor(friend, post)} · ${feedTime(post.ts)}`;
+  const open = document.createElement('a');
+  open.className = 'feed-open';
+  open.href = post.url;
+  open.target = '_blank';
+  open.rel = 'noopener noreferrer';
+  open.textContent = 'Aç ↗';
+  head.append(badge, author, open);
+  if (post.from === state.me.name) {
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'feed-remove';
+    remove.textContent = 'Kaldır';
+    remove.addEventListener('click', () => removeFeedPost(friend, post.id));
+    head.append(remove);
+  }
+
+  const frame = document.createElement('div');
+  frame.className = `feed-frame${info.shape !== 'wide' ? ` ${info.shape}` : ''}`;
+  const iframe = document.createElement('iframe');
+  iframe.dataset.src = info.embed;
+  iframe.title = `${info.label} video`;
+  iframe.setAttribute('allow', 'autoplay; encrypted-media; fullscreen; picture-in-picture; web-share');
+  iframe.setAttribute('allowfullscreen', '');
+  iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+  iframe.setAttribute('frameborder', '0');
+  iframe.setAttribute('scrolling', 'no');
+  frame.append(iframe);
+
+  const actions = document.createElement('div');
+  actions.className = 'feed-actions';
+  const like = document.createElement('button');
+  like.type = 'button';
+  like.className = 'feed-like';
+  like.addEventListener('click', () => toggleFeedLike(friend, post.id));
+  actions.append(like);
+  const reactions = document.createElement('div');
+  reactions.className = 'feed-reactions';
+  FEED_EMOJIS.forEach((emoji) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'feed-emoji';
+    btn.dataset.emoji = emoji;
+    btn.title = emoji;
+    btn.addEventListener('click', () => toggleFeedReaction(friend, post.id, emoji));
+    reactions.append(btn);
+  });
+  actions.append(reactions);
+
+  const comments = document.createElement('div');
+  comments.className = 'feed-comments';
+
+  const form = document.createElement('form');
+  form.className = 'feed-comment-form';
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.maxLength = 300;
+  input.placeholder = 'Yorum yaz…';
+  input.autocomplete = 'off';
+  input.setAttribute('aria-label', 'Yorum yaz');
+  const send = document.createElement('button');
+  send.type = 'submit';
+  send.textContent = 'Gönder';
+  form.append(input, send);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const body = input.value.trim();
+    if (!body) return;
+    if (addFeedComment(friend, post.id, body)) input.value = '';
+  });
+
+  article.append(head, frame, actions, comments, form);
+  updateFeedActions(article, post);
+  updateFeedComments(article, friend, post);
+  return article;
+}
+
+/* Eski bozuk Facebook paylaşım linklerini gerçek video adresine çevir. */
+async function repairFeedLinks(friend) {
+  const targets = feedFor(friend).filter((p) => feedNeedsResolve(p.url) && !feedRepairTried.has(p.url));
+  for (const post of targets) {
+    feedRepairTried.add(post.url);
+    const resolved = await resolveSocialLink(post.url);
+    const info = resolved ? socialUrlInfo(resolved) : null;
+    if (!info || !feedInfoEmbeddable(info)) continue;
+    const current = feedFor(friend).find((p) => p.id === post.id);
+    if (!current || current.url !== post.url) continue;
+    current.url = info.href;
+    saveFeed(friend);
+    if (state.peerName === friend && feedPanelActive()) renderFeed(friend);
+  }
+}
+
+function renderFeed(friend) {
+  const box = $('#feed');
+  if (!box) return;
+  if (feedObserver) { feedObserver.disconnect(); feedObserver = null; }
+  box.innerHTML = '';
+  if (!friend) return;
+  const list = feedFor(friend);
+  if (!list.length) {
+    const empty = document.createElement('div');
+    empty.className = 'feed-empty';
+    const strong = document.createElement('strong');
+    strong.textContent = 'Henüz video yok';
+    const p = document.createElement('p');
+    p.textContent = 'Yukarıdaki kutuya TikTok, YouTube, Instagram, Facebook veya X video linkini yapıştır. Video burada otomatik oynar; altına yorum yazabilir, emoji ile tepki verebilirsin.';
+    empty.append(strong, p);
+    box.append(empty);
+    return;
+  }
+  list.forEach((post) => {
+    const el = feedPostElement(friend, post);
+    if (el) box.append(el);
+  });
+  observeFeedFrames();
+  repairFeedLinks(friend).catch(() => {});
+}
+
+function toggleFeedLike(friend, postId) {
+  const post = feedPost(friend, postId);
+  if (!post) return;
+  const me = state.me.name;
+  const on = !post.likes.includes(me);
+  post.likes = on ? [...post.likes.filter((n) => n !== me), me] : post.likes.filter((n) => n !== me);
+  saveFeed(friend);
+  refreshFeedPost(friend, postId);
+  feedSend(friend, { id: crypto.randomUUID(), kind: 'feed-like', postId, on }).catch(() => {});
+}
+function toggleFeedReaction(friend, postId, emoji) {
+  if (!FEED_EMOJIS.includes(emoji)) return;
+  const post = feedPost(friend, postId);
+  if (!post) return;
+  const me = state.me.name;
+  const list = post.reactions[emoji] || [];
+  const on = !list.includes(me);
+  const next = on ? [...list.filter((n) => n !== me), me] : list.filter((n) => n !== me);
+  if (next.length) post.reactions[emoji] = next;
+  else delete post.reactions[emoji];
+  saveFeed(friend);
+  refreshFeedPost(friend, postId);
+  feedSend(friend, { id: crypto.randomUUID(), kind: 'feed-react', postId, emoji, on }).catch(() => {});
+}
+function addFeedComment(friend, postId, rawBody) {
+  const body = feedCleanBody(rawBody);
+  const post = feedPost(friend, postId);
+  if (!body || !post) return false;
+  const comment = {
+    id: crypto.randomUUID(),
+    from: state.me.name,
+    name: state.profile.alias || state.me.name,
+    body,
+    ts: Date.now(),
+  };
+  post.comments.push(comment);
+  if (post.comments.length > FEED_MAX_COMMENTS) post.comments.splice(0, post.comments.length - FEED_MAX_COMMENTS);
+  saveFeed(friend);
+  refreshFeedPost(friend, postId);
+  feedSend(friend, { id: comment.id, kind: 'feed-comment', postId, body, ts: comment.ts, name: comment.name }).catch(() => {});
+  return true;
+}
+function removeFeedPost(friend, postId) {
+  const list = feedFor(friend);
+  const post = list.find((p) => p.id === postId);
+  if (!post || post.from !== state.me.name) return;
+  state.feeds[friend] = list.filter((p) => p.id !== postId);
+  saveFeed(friend);
+  removeFeedCard(friend, postId);
+  feedSend(friend, { id: crypto.randomUUID(), kind: 'feed-delete', postId }).catch(() => {});
+}
+
+async function addFeedLink() {
+  if (feedAdding || !state.me || !state.me.name || !state.peerName) return;
+  const friend = state.peerName;
+  const input = $('#feed-url');
+  const raw = input ? input.value : '';
+  if (!raw.trim()) return;
+  feedAdding = true;
+  const btn = $('#feed-add-btn');
+  if (btn) { btn.disabled = true; btn.textContent = 'Ekleniyor…'; }
+  try {
+    let info = socialUrlInfo(raw);
+    if ((!info && socialResolvable(raw)) || feedNeedsResolve(raw)) {
+      const resolved = await resolveSocialLink(raw);
+      if (resolved) {
+        const fromResolved = socialUrlInfo(resolved);
+        if (fromResolved) info = fromResolved;
+      }
+    }
+    if (!info || !feedInfoEmbeddable(info)) {
+      toast(info && info.platform === 'facebook'
+        ? 'Facebook linki açılamadı. Videoyu tarayıcıda açıp adres çubuğundaki linki yapıştır'
+        : 'Desteklenen video linki yapıştır: TikTok, YouTube, Instagram, Facebook veya X');
+      return;
+    }
+    const list = feedFor(friend);
+    if (list.some((p) => p.url === info.href)) {
+      toast('Bu video akışta zaten var');
+      return;
+    }
+    const post = {
+      id: crypto.randomUUID(),
+      from: state.me.name,
+      url: info.href,
+      name: state.profile.alias || state.me.name,
+      ts: Date.now(),
+      comments: [],
+      likes: [],
+      reactions: {},
+    };
+    list.unshift(post);
+    saveFeed(friend);
+    if (input) input.value = '';
+    if (state.peerName === friend && feedPanelActive()) prependFeedPost(friend, post);
+    else toast('Akışa eklendi');
+    feedSend(friend, { id: post.id, kind: 'feed-post', url: post.url, ts: post.ts, name: post.name }).catch(() => {});
+  } finally {
+    feedAdding = false;
+    if (btn) { btn.disabled = false; btn.textContent = 'Ekle'; }
+  }
+}
+
+/* ---------- bildirim (uygulama kapalıyken de haber verir) ---------- */
+const VAPID_PUBLIC =
+  'BBx8Vc3wv13QHn-nPto54nDa-fvW8tp_9FKaPLDIWzgwfcL1C5QC_ETS5e_gTk3MjiNQFg5EI07p1rKn8kN1ies';
+
+function urlB64ToBytes(base64) {
+  const pad = '='.repeat((4 - (base64.length % 4)) % 4);
+  const raw = atob((base64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(raw, (char) => char.charCodeAt(0));
+}
+
+async function savePushSub(sub) {
+  try {
+    // Eş ağında abonelik kaydı: cihazın kendi kutusuna yazılır. Sunucuya istek yok.
+    const me = state.me;
+    if (!me || !me.entity) return false;
+    const data = sub && sub.toJSON ? sub.toJSON() : null;
+    if (!data || !data.endpoint) return false;
+    await DHT.put({
+      at: 'kanka.push', id: await DHT.hex('kanka.push|' + me.name + '|' + data.endpoint),
+      endpoint: data.endpoint, keys: data.keys || null, ts: Date.now(),
+    });
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
+function setPushLabel(text) {
+  const label = document.querySelector('#push-btn [data-label]');
+  if (label) label.textContent = text;
+}
+
+async function initPush() {
+  const button = $('#push-btn');
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+    if (button) button.hidden = true;
+    return;
+  }
+
+  try {
+    await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
+  } catch (error) { /* yok */ }
+
+  const reg = await navigator.serviceWorker.ready.catch(() => null);
+  const sub = reg ? await reg.pushManager.getSubscription().catch(() => null) : null;
+  if (sub) {
+    await savePushSub(sub);
+    if (button) button.hidden = true;
+    return;
+  }
+
+  if (!button) return;
+  if (Notification.permission === 'granted') {
+    setPushLabel('Bildirimi tamamla');
+  } else if (Notification.permission === 'denied') {
+    setPushLabel('Bildirim kapalı');
+    button.disabled = true;
+  }
+}
+
+async function enablePush() {
+  const button = $('#push-btn');
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+    toast('Bu tarayıcı bildirimi desteklemiyor');
+    return;
+  }
+
+  try {
+    const permission = await Notification.requestPermission();
+    if (permission !== 'granted') {
+      toast('Bildirim izni verilmedi');
+      return;
+    }
+
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlB64ToBytes(VAPID_PUBLIC),
+      });
+    }
+
+    const saved = await savePushSub(sub);
+    if (button) {
+      setPushLabel(saved ? 'Bildirim açık' : 'Kayıt olmadı');
+      button.disabled = true;
+    }
+    toast(saved ? 'Bildirimler açık' : 'Bildirim kaydı yapılamadı');
+  } catch (error) {
+    toast('Bildirim açılamadı');
+  }
+}
+
+/* ---------- giriş ---------- */
+function initLogin() {
+  const saved = loadProfile();
+  const nameInput = $('#name-input');
+
+  // Kayıt bir kez yapılır: ad varsa doğrudan uygulamaya gir.
+  if (saved.name) {
+    state.me = { name: normalizeName(saved.name), fp: saved.fp || randomFingerprint() };
+    state.theme = saved.theme || 'turkuaz';
+    saveProfile({ name: state.me.name, fp: state.me.fp });
+    startApp();
+    return;
+  }
+
+  nameInput.value = saved.name || randomName();
+  $('#fp').textContent = saved.fp || randomFingerprint();
+
+  renderSwatches($('#login-swatches'));
+  applyTheme(saved.theme || 'turkuaz');
+
+  $('#regen').addEventListener('click', () => {
+    nameInput.value = randomName();
+    $('#fp').textContent = randomFingerprint();
+    nameInput.focus();
+  });
+
+  $('#login-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+
+    const name = normalizeName(nameInput.value);
+    if (name.length < 3) {
+      $('#login-hint').textContent = 'Ad en az 3 karakter olmalı.';
+      return;
+    }
+
+    state.me = { name, fp: $('#fp').textContent };
+    saveProfile({ name, fp: state.me.fp });
+    startApp();
+  });
+}
+
+/* Sol bar: Sohbetler (kişiler) ve Tercihler görünümünü değiştir. */
+function showSideView(view) {
+  const prefs = view === 'prefs';
+  $('#chats-view').hidden = prefs;
+  $('#prefs-view').hidden = !prefs;
+  $('#rail-chats').classList.toggle('active', !prefs);
+  $('#rail-prefs').classList.toggle('active', prefs);
+  if (window.matchMedia('(max-width: 900px)').matches) $('#app').classList.add('list-open');
+  if (prefs) refreshNativeStatus();
+}
+
+/* APK arka plan köprüsü: durumu ve bildirim servisini yokla (varsa). */
+function refreshNativeStatus() {
+  const box = $('#bg-state');
+  if (!box || !window.Android) return;
+  try {
+    const raw = window.Android.status ? window.Android.status() : null;
+    if (!raw) return;
+    const data = JSON.parse(raw);
+    box.textContent = 'Arka plan: ' + (data.service ? 'servis açık' : 'servis KAPALI');
+    box.hidden = false;
+  } catch (error) { /* yok */ }
+}
+function startNativeWatch() {
+  if (window.Android && window.Android.startWatch) {
+    try { window.Android.startWatch(); } catch (error) { /* yok */ }
+  }
+}
+
+/* Paylaş: APK'da Android paylaşım menüsü, web'de tarayıcı menüsü, yoksa bağlantıyı kopyala. */
+async function shareApp() {
+  const url = location.origin + '/';
+  const text = `Kanka: şifreli sohbet ve görüntülü arama\n${url}`;
+  if (window.Android && window.Android.share) {
+    try {
+      window.Android.share(text);
+      return;
+    } catch (error) { /* yok */ }
+  }
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: 'Kanka', text: 'Kanka: şifreli sohbet ve görüntülü arama', url });
+      return;
+    } catch (error) {
+      if (error && error.name === 'AbortError') return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    toast('Bağlantı kopyalandı');
+  } catch (error) {
+    toast('Bağlantı: ' + url);
+  }
+}
+
+function bindAppEvents() {
+  window.addEventListener('resize', () => {
+    const box = $('#messages');
+    if (box) box.querySelectorAll('.cloud-body').forEach(drawCloud);
+  });
+  $('#rail-chats').addEventListener('click', () => showSideView('chats'));
+  $('#rail-prefs').addEventListener('click', () => showSideView('prefs'));
+  // Sol üstteki K logosu: Kanka hakkında tanıtım penceresi.
+  const aboutModal = $('#about-modal');
+  const closeAbout = () => { if (aboutModal) aboutModal.hidden = true; };
+  $('#rail-logo').addEventListener('click', () => {
+    if (!aboutModal) return;
+    aboutModal.hidden = false;
+    const close = $('#about-close');
+    if (close) close.focus({ preventScroll: true });
+  });
+  $('#about-close').addEventListener('click', closeAbout);
+  aboutModal.addEventListener('click', (event) => {
+    if (event.target === aboutModal) closeAbout();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && aboutModal && !aboutModal.hidden) closeAbout();
+  });
+  $('#share-btn').addEventListener('click', shareApp);
+
+  $('#back').addEventListener('click', () => {
+    if (window.matchMedia('(max-width: 900px)').matches) $('#app').classList.add('list-open');
+    clearFeedMedia();
+    $('#convo').hidden = true;
+    $('#empty').hidden = false;
+    state.peerName = null;
+    syncChatMode();
+    renderPeers();
+  });
+
+  $$('.tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      $$('.tab').forEach((t) => t.classList.remove('active'));
+      tab.classList.add('active');
+      $$('.panel').forEach((p) => p.classList.toggle('active', p.dataset.panel === tab.dataset.panel));
+      const panel = tab.dataset.panel;
+      if (panel === 'feed') {
+        if (state.peerName) renderFeed(state.peerName);
+      } else {
+        clearFeedMedia();
+      }
+      if (panel === 'chat' && state.peerName) markChatRead(state.peerName);
+    });
+  });
+
+  $('#feed-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    addFeedLink();
+  });
+
+  $('#composer').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const input = $('#msg-input');
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = '';
+    if (state.editing) {
+      saveEdit(text);
+      return;
+    }
+    const reply = state.reply;
+    cancelReply();
+    sendMessage(text, reply);
+  });
+
+  // mesaj işlemleri, sohbet menüsü, PIN ve gizli sohbetler
+  $('#msg-reply').addEventListener('click', () => {
+    if (state.msgMenu) startReply(state.msgMenu.friend, state.msgMenu.id);
+  });
+  $('#msg-emoji-reply').addEventListener('click', openEmojiReply);
+  $('#msg-gif-reply').addEventListener('click', openGifReply);
+  $('#emoji-cancel').addEventListener('click', closeEmojiModal);
+  $('#gif-cancel').addEventListener('click', closeGifModal);
+  $('#emoji-modal').addEventListener('click', (event) => {
+    if (event.target === event.currentTarget) closeEmojiModal();
+  });
+  $('#gif-modal').addEventListener('click', (event) => {
+    if (event.target === event.currentTarget) closeGifModal();
+  });
+  const emojiGrid = $('#emoji-grid');
+  EMOJI_REPLIES.forEach((emoji) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'emoji-pick';
+    btn.textContent = emoji;
+    btn.setAttribute('aria-label', `Emoji ${emoji}`);
+    btn.addEventListener('click', () => sendEmojiReply(emoji));
+    emojiGrid.append(btn);
+  });
+  const gifGrid = $('#gif-grid');
+  GIF_REPLIES.forEach((item) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'gif-pick';
+    btn.title = item.label;
+    btn.setAttribute('aria-label', `GIF ${item.label}`);
+    const img = document.createElement('img');
+    img.src = item.file;
+    img.alt = item.label;
+    img.loading = 'lazy';
+    btn.append(img);
+    btn.addEventListener('click', () => sendGifReply(item.file));
+    gifGrid.append(btn);
+  });
+  $('#msg-edit').addEventListener('click', () => {
+    if (state.msgMenu) startEdit(state.msgMenu.friend, state.msgMenu.id);
+  });
+  $('#msg-delete').addEventListener('click', () => {
+    if (state.msgMenu) deleteMessage(state.msgMenu.friend, state.msgMenu.id);
+  });
+  $('#msg-purge').addEventListener('click', () => {
+    if (state.msgMenu) deleteMyMessages(state.msgMenu.friend);
+  });
+  $('#msg-cancel').addEventListener('click', closeMsgMenu);
+  $('#msg-menu').addEventListener('click', (event) => {
+    if (event.target === event.currentTarget) closeMsgMenu();
+  });
+  // Uzun basınca metin seçme menüsü açılmasın; yalnız düğmeler tıklansın.
+  document.addEventListener('selectstart', (event) => {
+    const target = event.target;
+    if (target && target.closest && target.closest('.msg-row, .btn, #msg-menu, #chat-menu, #emoji-modal, #gif-modal')) {
+      event.preventDefault();
+    }
+  });
+  document.addEventListener('contextmenu', (event) => {
+    const target = event.target;
+    if (target && target.closest && target.closest('.msg-row, #msg-menu, #chat-menu, #emoji-modal, #gif-modal')) {
+      event.preventDefault();
+    }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    if (state.peerName) markChatRead(state.peerName);
+    checkWebUpdate();
+  });
+  window.addEventListener('focus', () => {
+    if (state.peerName) markChatRead(state.peerName);
+    checkWebUpdate();
+  });
+  window.addEventListener('online', () => {
+    if (state.peerName) markChatRead(state.peerName);
+  });
+  $('#edit-cancel').addEventListener('click', cancelEdit);
+  $('#reply-cancel').addEventListener('click', cancelReply);
+
+  $('#chat-fav').addEventListener('click', () => {
+    const friend = state.chatMenu;
+    closeChatMenu();
+    if (friend) toggleFav(friend);
+  });
+  $('#chat-hide').addEventListener('click', () => {
+    const friend = state.chatMenu;
+    if (!friend) return;
+    if (isHidden(friend)) {
+      closeChatMenu();
+      unhideChat(friend);
+    } else {
+      askHideChat(friend);
+    }
+  });
+  $('#chat-cancel').addEventListener('click', closeChatMenu);
+  $('#chat-menu').addEventListener('click', (event) => {
+    if (event.target === event.currentTarget) closeChatMenu();
+  });
+
+  $('#hidden-btn').addEventListener('click', askShowHidden);
+  $('#pin-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    submitPin();
+  });
+  $('#pin-cancel').addEventListener('click', closePin);
+  $('#pin-modal').addEventListener('click', (event) => {
+    if (event.target === event.currentTarget) closePin();
+  });
+  const attachMenu = $('#attach-menu');
+  const closeAttach = () => {
+    attachMenu.hidden = true;
+    $('#media-attach').setAttribute('aria-expanded', 'false');
+  };
+  $('#media-attach').addEventListener('click', () => {
+    const open = attachMenu.hidden;
+    attachMenu.hidden = !open;
+    $('#media-attach').setAttribute('aria-expanded', String(open));
+  });
+  document.addEventListener('click', (event) => {
+    if (attachMenu.hidden) return;
+    if (event.target.closest('#media-attach') || attachMenu.contains(event.target)) return;
+    closeAttach();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeAttach();
+  });
+  $('#media-photo').addEventListener('click', () => {
+    closeAttach();
+    $('#photo-file').click();
+  });
+  $('#photo-file').addEventListener('change', (event) => {
+    const file = event.target.files && event.target.files[0];
+    event.target.value = '';
+    if (file) sendPhoto(file);
+  });
+  $('#media-voice').addEventListener('click', () => {
+    closeAttach();
+    toggleVoice();
+  });
+  $('#rec-send').addEventListener('click', () => stopVoice(true));
+  $('#rec-cancel').addEventListener('click', () => stopVoice(false));
+  $('#media-video').addEventListener('click', () => {
+    closeAttach();
+    openVideoRecorder();
+  });
+  $('#vrec-start').addEventListener('click', startVideoRecording);
+  $('#vrec-stop').addEventListener('click', () => stopVideoRecording(true));
+  $('#vrec-cancel').addEventListener('click', cancelVideoRecorder);
+  $('#media-view').addEventListener('click', () => {
+    $('#media-view').hidden = true;
+    $('#media-view-img').removeAttribute('src');
+  });
+
+  $('#profile-open').addEventListener('click', openProfileModal);
+  $('#rail-user').addEventListener('click', openProfileModal);
+  $('#profile-pick').addEventListener('click', () => $('#profile-file').click());
+  $('#profile-file').addEventListener('change', onProfileFile);
+  $('#profile-clear').addEventListener('click', () => {
+    if (!profileDraft) return;
+    clearProfileCrop();
+    profileDraft.photo = '';
+    renderProfilePreview();
+  });
+  $('#profile-zoom').addEventListener('input', (event) => {
+    if (profileDraft && profileDraft.crop) cropZoomTo(Number(event.target.value));
+  });
+  setupCropGestures($('#profile-crop'));
+  $('#profile-cancel').addEventListener('click', closeProfileModal);
+  $('#profile-save').addEventListener('click', saveProfileModal);
+  $('#profile-alias').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      saveProfileModal();
+    }
+  });
+
+  $('#search-btn').addEventListener('click', findUser);
+  $('#search-input').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      findUser();
+    }
+  });
+
+  $('#request-accept').addEventListener('click', acceptRequest);
+  $('#request-reject').addEventListener('click', rejectRequest);
+  $('#incoming-accept').addEventListener('click', acceptIncoming);
+  $('#incoming-reject').addEventListener('click', rejectIncoming);
+  $('#push-btn').addEventListener('click', enablePush);
+  $('#test-notify-btn').addEventListener('click', () => {
+    if (!window.Android || !window.Android.testNotification) {
+      toast('Bu özellik APK içinde çalışır');
+      return;
+    }
+    window.Android.testNotification();
+    toast('Deneme bildirimi gönderildi');
+  });
+  $('#battery-btn').addEventListener('click', () => {
+    if (!window.Android || !window.Android.askBattery) {
+      toast('Bu özellik APK içinde çalışır');
+      return;
+    }
+    window.Android.askBattery();
+  });
+  $('#logout-btn').addEventListener('click', () => {
+    saveProfile({ name: '' });
+    location.reload();
+  });
+
+  $('#call-audio').addEventListener('click', () => startCall(false));
+  $('#call-video').addEventListener('click', () => startCall(true));
+
+  // canlı oda
+  $('#open-live').addEventListener('click', openLiveManual);
+  $('#open-live-empty').addEventListener('click', openLiveManual);
+  $('#live-back').addEventListener('click', () => { hangUp(); });
+  $('#room-regen').addEventListener('click', () => {
+    $('#room-input').value = String(100000 + Math.floor(Math.random() * 900000));
+  });
+  $('#live-join-btn').addEventListener('click', () => joinManual(true));
+  $('#live-audio-only').addEventListener('click', () => joinManual(false));
+  $('#live-hangup').addEventListener('click', hangUp);
+  $('#live-mute').addEventListener('click', toggleLiveMute);
+  $('#live-cam').addEventListener('click', toggleLiveCam);
+  $('#live-copy').addEventListener('click', async () => {
+    const code = $('#live-code').textContent;
+    try {
+      await navigator.clipboard.writeText(code);
+      toast('Kod kopyalandı');
+    } catch (error) {
+      toast('Oda kodu: ' + code);
+    }
+  });
+  $('#live-share').addEventListener('click', async () => {
+    const code = ($('#live-code').textContent || '').trim();
+    if (!code || code === '—') {
+      toast('Önce odaya bağlan');
+      return;
+    }
+    const url = location.origin + '/';
+    const text = `Kanka konferansına katıl. Oda kodu: ${code}\n${url}`;
+    if (window.Android && window.Android.share) {
+      try {
+        window.Android.share(text);
+        return;
+      } catch (error) { /* yok */ }
+    }
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: 'Kanka konferansı', text: `Kanka konferansı · Oda kodu: ${code}`, url });
+        return;
+      } catch (error) {
+        if (error && error.name === 'AbortError') return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      toast('Konferans kodu kopyalandı');
+    } catch (error) {
+      toast('Oda kodu: ' + code);
+    }
+  });
+
+  $('#doc-save').addEventListener('click', saveDoc);
+  $('#doc-back').addEventListener('click', () => {
+    $('#doc-editor').hidden = true;
+    $('#docs').hidden = false;
+    renderDocs($('#doc-editor').dataset.friend);
+  });
+}
+
+function openLiveManual() {
+  clearFeedMedia();
+  $('#empty').hidden = true;
+  $('#convo').hidden = true;
+  syncChatMode();
+  $('#live').hidden = false;
+  $('#live-join').hidden = false;
+  $('#live-room').hidden = true;
+  $('#live-title').textContent = 'Konferans';
+  $('#live-sub').textContent = 'En fazla 4 kişi';
+  if (!$('#room-input').value) $('#room-input').value = String(100000 + Math.floor(Math.random() * 900000));
+  if (window.matchMedia('(max-width: 900px)').matches) $('#app').classList.remove('list-open');
+}
+
+function joinManual(wantVideo) {
+  const code = $('#room-input').value.replace(/\D/g, '').slice(0, 6);
+  if (code.length < 4) {
+    toast('Oda kodu en az 4 rakam');
+    return;
+  }
+  $('#room-input').value = code;
+  openLiveRoom(code, 'host', wantVideo, null);
+}
+
+/* Yeni sürüm çıktıysa (app.js değiştiyse) açık sohbeti koruyarak sayfayı yenile. */
+async function checkWebUpdate() {
+  if (!state.me || !state.me.name) return;
+  if (navigator.onLine === false) return;
+  const incoming = $('#incoming');
+  if (live.rtc || !$('#live').hidden || (incoming && !incoming.hidden)) return;
+  const input = $('#msg-input');
+  if (input && input.value.trim()) return;
+  try {
+    const res = await fetch('app.js', { method: 'HEAD', cache: 'no-store' });
+    if (!res.ok) return;
+    const tag = res.headers.get('etag') || '';
+    if (!tag) return;
+    if (!assetTag) {
+      assetTag = tag;
+      return;
+    }
+    if (assetTag === tag) return;
+    assetTag = tag;
+    try {
+      sessionStorage.setItem('kanka.pendingChat', state.peerName || '');
+    } catch (error) { /* yok */ }
+    location.reload();
+  } catch (error) { /* yok */ }
+}
+
+/* APK: uygulama öne gelince / arka plana gidince haber verir. */
+window.onKankaForeground = () => {
+  state.appBackground = false;
+  if (state.me && state.me.name) {
+    heartbeat().catch(() => {});
+    refreshPresence();
+    pollRelay(false).catch(() => {});
+    if (state.peerName) markChatRead(state.peerName);
+    if (feedPanelActive() && state.peerName) renderFeed(state.peerName);
+    checkWebUpdate();
+  }
+};
+window.onKankaBackground = () => {
+  state.appBackground = true;
+  setAway(true);
+  clearFeedMedia();
+};
+
+/* ---------- başlangıç ---------- */
+function startApp() {
+  $('#login').hidden = true;
+  $('#app').hidden = false;
+
+  $('#me-fp').textContent = state.me.fp;
+  state.profile = loadMyProfile();
+  renderMe();
+
+  renderSwatches($('#app-swatches'));
+  applyTheme(state.theme);
+
+  loadLists();
+  loadFriends();
+  renderPeers();
+
+  if (window.matchMedia('(max-width: 900px)').matches) {
+    $('#app').classList.add('list-open');
+  }
+  if (!$('#app').dataset.bound) {
+    bindAppEvents();
+    $('#app').dataset.bound = '1';
+  }
+
+  startRelay();
+  initPush().catch(() => {});
+  startNativeWatch();
+  startPeer();
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', (event) => {
+      if (event.data && event.data.type === 'open-chat') openChatFromLink(event.data.from);
+    });
+  }
+
+  // Bildirim veya bağlantı ile gelindiyse doğrudan o sohbeti aç.
+  let linkedChat = chatFromUrl();
+  try {
+    const pending = sessionStorage.getItem('kanka.pendingChat');
+    if (!linkedChat && pending) linkedChat = pending;
+    sessionStorage.removeItem('kanka.pendingChat');
+  } catch (error) { /* yok */ }
+  if (linkedChat) {
+    history.replaceState({}, '', location.pathname);
+    openChatFromLink(linkedChat);
+  }
+  checkWebUpdate();
+  // Eski sürüm açık kalan sekme/uygulamalar yeni sürüme geçsin.
+  // Böylece gereksiz 10 sn'lik çevrimiçilik yoklaması da durur.
+  setInterval(checkWebUpdate, 10 * 60 * 1000);
+}
+
+initLogin();
