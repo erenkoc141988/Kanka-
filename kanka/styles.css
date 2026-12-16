@@ -242,7 +242,7 @@ button {
   width: 100%;
   max-width: 980px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 420px;
+  grid-template-columns: 420px minmax(0, 1fr);
   gap: 26px;
   align-items: center;
   margin: auto 0;
@@ -272,15 +272,7 @@ button {
   pointer-events: none;
 }
 .login-intro > * { position: relative; z-index: 1; }
-.login-intro > .intro-title {
-  margin: 0 0 10px;
-  font-size: 26px;
-  line-height: 1.15;
-  font-weight: 800;
-  letter-spacing: -.02em;
-  color: #fff;
-}
-.intro-brand { display: flex; align-items: center; gap: 14px; }
+.login-intro > .intro-brand { display: flex; align-items: center; gap: 14px; }
 .intro-brand .mark {
   width: 52px;
   height: 52px;
@@ -437,7 +429,7 @@ button {
   position: relative;
   width: 100%;
   max-width: 420px;
-  justify-self: end;
+  justify-self: start;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 22px;
@@ -2216,12 +2208,13 @@ button {
 /* ============ duyarlı ============ */
 @media (max-width: 900px) {
   .login { align-items: flex-start; padding: 18px 14px 30px; }
-  .login-shell { grid-template-columns: minmax(0, 460px); justify-content: center; gap: 16px; }
+  .login-shell { display: flex; flex-direction: column; align-items: center; gap: 16px; width: 100%; max-width: 460px; }
+  .login-card { order: 1; }
+  .login-intro { order: 2; width: 100%; display: block; }
   .login-intro { padding: 20px 18px 18px; border-radius: 22px; }
   .login-card { margin: 0 auto; }
   .intro-brand .mark { width: 46px; height: 46px; border-radius: 13px; font-size: 22px; }
   .intro-name { font-size: 26px; }
-  .intro-title { font-size: 22px; }
   .intro-lead { margin: 12px 0 14px; font-size: 13px; }
   .intro-art { margin-bottom: 14px; border-radius: 15px; }
   .intro-feature { padding: 8px 9px; gap: 8px; }

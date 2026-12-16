@@ -20,8 +20,42 @@
   <div class="login-blob b"></div>
 
   <div class="login-shell">
+    <form class="login-card" id="login-form" autocomplete="off">
+      <div class="mark">K</div>
+      <h1>Kanka'ya hoş geldin</h1>
+      <p class="lead">
+        Kimlik bir anahtar çiftidir. Sunucu yoktur. Adın aynı zamanda adresindir;
+        başka biri aynı adı kullanıyorsa sana ulaşamaz.
+      </p>
+
+      <label class="field">
+        <span class="field-label">Anonim kullanıcı adı</span>
+        <div class="field-row">
+          <input id="name-input" type="text" maxlength="24" spellcheck="false" required aria-required="true" placeholder="Kullanıcı adını yaz">
+          <button type="button" class="btn ghost" id="regen" title="Yeni ad üret">↻</button>
+        </div>
+      </label>
+
+      <div class="fingerprint">
+        <span class="field-label">Parmak izi (cihaz anahtarı)</span>
+        <code id="fp">—</code>
+      </div>
+
+      <div class="theme-block">
+        <span class="field-label">Tema</span>
+        <div class="swatches" id="login-swatches"></div>
+      </div>
+
+      <button class="btn primary wide" type="submit" id="start-btn">Başla</button>
+      <p class="hint" id="login-hint">Veriler yalnız bu cihazda kalır. Sohbetler sunucuya yazılmaz.</p>
+
+      <a class="btn ghost wide apk-link" href="kanka.apk" download="kanka.apk">APK indir · Android (v2.13)</a>
+    </form>
+
     <section class="login-intro" aria-label="Kanka hakkında">
-      <h1 class="intro-title">Kanka'ya hoş geldin</h1>
+      <figure class="intro-art">
+        <img src="tanitim.svg" width="800" height="450" alt="Kanka: sohbet, görüntülü görüşme, sosyal akış ve belgeler tanıtım görseli">
+      </figure>
       <div class="intro-brand">
         <div class="mark">K</div>
         <div class="intro-brand-text">
@@ -30,10 +64,6 @@
         </div>
       </div>
       <p class="intro-lead">Telefon numarası istemez. Anonim kimliğinle sohbet et, görüntülü ve sesli görüş.</p>
-
-      <figure class="intro-art">
-        <img src="tanitim.svg" width="800" height="450" alt="Kanka: sohbet, görüntülü görüşme, sosyal akış ve belgeler tanıtım görseli">
-      </figure>
 
       <ul class="intro-features">
         <li class="intro-feature">
@@ -70,38 +100,6 @@
 
       <p class="intro-credit"><strong>Deniz Eren Koç</strong> <span>tarafından üretilmiştir.</span> <span>Kopyalama suçtur.</span></p>
     </section>
-
-    <form class="login-card" id="login-form" autocomplete="off">
-      <div class="mark">K</div>
-      <h1>Kanka'ya hoş geldin</h1>
-      <p class="lead">
-        Kimlik bir anahtar çiftidir. Sunucu yoktur. Adın aynı zamanda adresindir;
-        başka biri aynı adı kullanıyorsa sana ulaşamaz.
-      </p>
-
-      <label class="field">
-        <span class="field-label">Anonim kullanıcı adı</span>
-        <div class="field-row">
-          <input id="name-input" type="text" maxlength="24" spellcheck="false" required aria-required="true" placeholder="Kullanıcı adını yaz">
-          <button type="button" class="btn ghost" id="regen" title="Yeni ad üret">↻</button>
-        </div>
-      </label>
-
-      <div class="fingerprint">
-        <span class="field-label">Parmak izi (cihaz anahtarı)</span>
-        <code id="fp">—</code>
-      </div>
-
-      <div class="theme-block">
-        <span class="field-label">Tema</span>
-        <div class="swatches" id="login-swatches"></div>
-      </div>
-
-      <button class="btn primary wide" type="submit" id="start-btn">Başla</button>
-      <p class="hint" id="login-hint">Veriler yalnız bu cihazda kalır. Sohbetler sunucuya yazılmaz.</p>
-
-      <a class="btn ghost wide apk-link" href="kanka.apk" download="kanka.apk">APK indir · Android (v2.13)</a>
-    </form>
   </div>
 </section>
 
