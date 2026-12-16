@@ -1380,7 +1380,7 @@ async function sendTo(name, payload) {
   try {
     const conn = await connectTo(name, 7000);
     conn.send(payload);
-    setTimeout(() => { try { conn.close(); } catch (error) { /* yok */ } }, 1200);
+    setTimeout(() => { try { conn.close(); } catch (error) { /* yok */ } }, 3000);
     return true;
   } catch (error) {
     return false;
@@ -3187,9 +3187,14 @@ const RTC_CONFIG = {
   ],
 };
 
+/* Birebir arama sinyali: doğrudan bağlantı + kuyruk birlikte denenir. */
 async function callSignal(friend, payload) {
   const item = { ...payload, id: crypto.randomUUID(), ts: Date.now(), from: state.me.name };
-  return relaySend(friend, item).catch(() => false);
+  const [queued, direct] = await Promise.all([
+    relaySend(friend, item).catch(() => false),
+    sendTo(friend, item).catch(() => false),
+  ]);
+  return queued || direct;
 }
 
 function clearCallTimers() {
