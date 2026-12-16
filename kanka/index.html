@@ -67,7 +67,7 @@
         </li>
       </ul>
 
-      <p class="intro-credit">Bu uygulama <strong>Deniz Eren Koç</strong> tarafından üretilmiştir. <span>Kopyalama suçtur.</span></p>
+      <p class="intro-credit"><strong>Deniz Eren Koç</strong> <span>tarafından üretilmiştir.</span> <span>Kopyalama suçtur.</span></p>
     </section>
 
     <form class="login-card" id="login-form" autocomplete="off">
@@ -114,10 +114,14 @@
     <button class="rail-btn" id="open-live" title="Konferans" aria-label="Konferans">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 9a5 5 0 0 1 0 6M4.5 6a9 9 0 0 1 0 12M16.5 9a5 5 0 0 0 0 6M19.5 6a9 9 0 0 0 0 12"/><circle cx="12" cy="12" r="2"/></svg>
     </button>
-    <button class="rail-btn" id="rail-prefs" title="Ayarlar" aria-label="Ayarlar" data-i18n-title="settings">
+    <button class="rail-btn" id="rail-themes" title="Temalar" aria-label="Temalar">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a8.5 8.5 0 1 0 0 17c1.3 0 2-.8 2-1.8 0-.7-.3-1.1-.3-1.6 0-.9.7-1.6 1.7-1.6h1.8a3.3 3.3 0 0 0 3.3-3.3c0-4.6-3.8-8.7-8.5-8.7Z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10.5" cy="7.5" r="1"/><circle cx="14.5" cy="7.5" r="1"/></svg>
+    </button>
+    <button class="rail-btn" id="rail-prefs" title="Ayarlar" aria-label="Ayarlar">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
     </button>
     <div class="rail-spacer"></div>
+    <button class="rail-lang" id="rail-lang" type="button" title="Dil" aria-label="Dil"><span id="rail-lang-flag">🇹🇷</span><span id="rail-lang-code">TR</span></button>
     <div class="rail-user" id="rail-user" title="Profil">?</div>
   </nav>
 
@@ -147,15 +151,22 @@
         <button class="hidden-btn" id="hidden-btn" type="button" hidden>Gizli sohbetler</button>
         <p class="side-hint" data-i18n="hintLongPress">Sohbete uzun bas: favori veya gizle</p>
       </div>
-      <div class="side-themes">
-        <h3 class="side-sub" data-i18n="themes">Temalar</h3>
+    </div>
+
+    <div class="side-view" id="themes-view" hidden>
+      <header class="side-head">
+        <h2 data-i18n="themes">Temalar</h2>
+      </header>
+      <div class="themes-body">
+        <span class="field-label">Renk</span>
         <div class="swatches" id="app-swatches"></div>
+        <span class="field-label">Dil</span>
         <div class="lang-bar" id="lang-bar" role="group" aria-label="Dil">
           <button class="lang-btn" type="button" data-lang="tr">TR 🇹🇷</button>
           <button class="lang-btn" type="button" data-lang="en">EN 🇬🇧</button>
           <button class="lang-btn" type="button" data-lang="fr">FR 🇫🇷</button>
         </div>
-        <button class="btn ghost wide side-settings-btn" id="side-settings" type="button" data-i18n="settings">Ayarlar</button>
+        <p class="side-hint lang-note">Seçtiğin dil tüm ekranlarda geçerli olur ve bu cihazda saklanır.</p>
       </div>
     </div>
 
@@ -620,7 +631,7 @@
       </li>
     </ul>
 
-    <p class="intro-credit">Bu uygulama <strong>Deniz Eren Koç</strong> tarafından üretilmiştir. <span>Kopyalama suçtur.</span></p>
+    <p class="intro-credit"><strong>Deniz Eren Koç</strong> <span>tarafından üretilmiştir.</span> <span>Kopyalama suçtur.</span></p>
     <button class="about-close" id="about-close" type="button">Kapat</button>
   </section>
 </div>

@@ -44,99 +44,767 @@ const LANGS = {
   en: { short: 'EN', flag: '🇬🇧', name: 'English', country: 'United Kingdom' },
   fr: { short: 'FR', flag: '🇫🇷', name: 'Français', country: 'France' },
 };
+
+/* Arayüz metinleri: anahtar = Türkçe kaynak metin, değer = seçilen dildeki karşılığı. */
 const I18N = {
-  tr: {
-    chats: 'Sohbetler', searchPh: 'kullanıcı adı yaz', requests: 'İstekler', contacts: 'Kişiler',
-    hintLongPress: 'Sohbete uzun bas: favori veya gizle', themes: 'Temalar', settings: 'Ayarlar', language: 'Dil',
-    profileEdit: 'Profili düzenle', profileEditSub: 'Görünen ad ve fotoğraf',
-    notifOn: 'Bildirimleri aç', notifOnSub: 'Kapalıyken mesaj haber ver',
-    testNotif: 'Bildirimi dene', testNotifSub: 'Deneme bildirimi gönder',
-    battery: 'Arka planda çalışma izni', batterySub: 'Pil izni ver, bildirimler kesilmesin',
-    apk: 'APK indir', apkSub: 'Android uygulaması (v2.9)',
-    share: 'Paylaş', shareSub: 'Bağlantıyı arkadaşına gönder',
-    logout: 'Çıkış yap', logoutSub: 'Bu cihazdan çık',
-    tabChat: 'Sohbet', tabFeed: 'Sosyal Akış', tabDocs: 'Belgeler', tabInfo: 'Bilgi',
-    message: 'Mesaj', send: 'Gönder', save: 'Kaydet', voice: 'Sesli mesaj',
-    cancel: 'Vazgeç', cancelShort: 'İptal', back: 'Geri',
-    callAudio: 'Sesli ara', callVideo: 'Görüntülü ara', chatMenu: 'Sohbet menüsü',
-    attach: 'Dosya ekle', camera: 'Kamera',
-    camPhoto: '📷 Fotoğraf çek', camVideo: '🎥 Video çek',
-    recHint: 'Ses kaydı… (en fazla 90 sn)',
-    emptyTitle: "Kanka'ya hoş geldin",
-    emptyText: 'Solda bir kullanıcı adı ara, arkadaşlık isteği gönder. Sohbet ve arama doğrudan iki cihaz arasında kurulur.',
-    openLive: 'Konferans aç',
-    favorite: '☆ Favoriye al', unfavorite: '★ Favoriden çıkar',
-    hideChat: 'Sohbeti gizle', unhideChat: 'Gizliliği kaldır',
-    deleteChat: 'Sohbeti sil', deleteChatConfirm: 'Emin misin? Sohbeti sil',
-    hiddenChats: (n) => `🔒 Gizli sohbetler (${n})`, lockedHidden: (n) => `🔓 Gizli sohbetleri kilitle (${n})`,
-    reply: 'Yanıtla', emojiReply: 'Emoji ile yanıtla', gifReply: 'GIF ile yanıtla',
-    edit: 'Düzenle', deleteMsg: 'Mesajı sil', purgeMsg: 'Tüm mesajlarımı sil',
-    editing: 'Mesajı düzenliyorsun',
-  },
   en: {
-    chats: 'Chats', searchPh: 'type a username', requests: 'Requests', contacts: 'Contacts',
-    hintLongPress: 'Long-press a chat: favorite or hide', themes: 'Themes', settings: 'Settings', language: 'Language',
-    profileEdit: 'Edit profile', profileEditSub: 'Display name and photo',
-    notifOn: 'Turn on notifications', notifOnSub: 'Alert for messages when closed',
-    testNotif: 'Test notification', testNotifSub: 'Send a test notification',
-    battery: 'Background permission', batterySub: 'Allow battery use so alerts keep coming',
-    apk: 'Download APK', apkSub: 'Android app (v2.9)',
-    share: 'Share', shareSub: 'Send the link to a friend',
-    logout: 'Log out', logoutSub: 'Leave this device',
-    tabChat: 'Chat', tabFeed: 'Social Feed', tabDocs: 'Documents', tabInfo: 'Info',
-    message: 'Message', send: 'Send', save: 'Save', voice: 'Voice message',
-    cancel: 'Cancel', cancelShort: 'Cancel', back: 'Back',
-    callAudio: 'Voice call', callVideo: 'Video call', chatMenu: 'Chat menu',
-    attach: 'Attach file', camera: 'Camera',
-    camPhoto: '📷 Take photo', camVideo: '🎥 Record video',
-    recHint: 'Recording… (max 90 s)',
-    emptyTitle: 'Welcome to Kanka',
-    emptyText: 'Search a username on the left and send a friend request. Chat and calls go directly between two devices.',
-    openLive: 'Open conference',
-    favorite: '☆ Add to favorites', unfavorite: '★ Remove from favorites',
-    hideChat: 'Hide chat', unhideChat: 'Unhide',
-    deleteChat: 'Delete chat', deleteChatConfirm: 'Are you sure? Delete chat',
-    hiddenChats: (n) => `🔒 Hidden chats (${n})`, lockedHidden: (n) => `🔓 Lock hidden chats (${n})`,
-    reply: 'Reply', emojiReply: 'Reply with emoji', gifReply: 'Reply with GIF',
-    edit: 'Edit', deleteMsg: 'Delete message', purgeMsg: 'Delete all my messages',
-    editing: 'Editing message',
+    'Kanka — eşler arası sohbet': 'Kanka — peer-to-peer chat',
+    'Anonim · Güvenli · Eşler arası': 'Anonymous · Secure · Peer-to-peer',
+    'Telefon numarası istemez. Anonim kimliğinle sohbet et, görüntülü ve sesli görüş.': 'No phone number needed. Chat with your anonymous identity and make video and voice calls.',
+    'Anonim kayıt': 'Anonymous sign-up',
+    'Telefon numarası istemez. Anonim bilgilerle başla.': 'No phone number needed. Start with anonymous details.',
+    'Sohbet & görüşme': 'Chat & calls',
+    'Yazılı sohbet, görüntülü ve sesli görüşmeler.': 'Text chat, video and voice calls.',
+    'Sosyal Akış': 'Social Feed',
+    'Kankanla TikTok, YouTube, Instagram, Facebook ve X videolarını paylaş.': 'Share TikTok, YouTube, Instagram, Facebook and X videos with your buddy.',
+    'Belgeler': 'Documents',
+    'PDF, video ve APK dosyalarını ücretsiz bulut hizmetiyle sakla.': 'Store PDF, video and APK files with the free cloud service.',
+    'Gizlilik & favoriler': 'Privacy & favorites',
+    'Sohbetleri PIN ile gizle, sevdiklerini favoriye ekle.': 'Hide chats with a PIN and add favorites.',
+    'tarafından üretilmiştir.': 'made this app.',
+    'Kopyalama suçtur.': 'Copying is a crime.',
+    "Kanka'ya hoş geldin": 'Welcome to Kanka',
+    'Kimlik bir anahtar çiftidir. Sunucu yoktur. Adın aynı zamanda adresindir; başka biri aynı adı kullanıyorsa sana ulaşamaz.': 'Your identity is a key pair. There is no server. Your name is also your address; if someone else uses the same name, they cannot reach you.',
+    'Anonim kullanıcı adı': 'Anonymous username',
+    'Parmak izi (cihaz anahtarı)': 'Fingerprint (device key)',
+    'Tema': 'Theme',
+    'Başla': 'Start',
+    'Veriler yalnız bu cihazda kalır. Sohbetler sunucuya yazılmaz.': 'Data stays on this device only. Chats are not written to a server.',
+    'APK indir · Android (v2.9)': 'Download APK · Android (v2.9)',
+    'Sohbetler': 'Chats',
+    'Medya': 'Media',
+    'kullanıcı adı yaz': 'type a username',
+    'görüşme açık': 'call live',
+    'bekleniyor': 'waiting',
+    'bağlanıyor': 'connecting',
+    'bağlanıyor…': 'connecting…',
+    'ad kullanımda': 'name in use',
+    'bağlantı hatası': 'connection error',
+    'İstekler': 'Requests',
+    'Kişiler': 'Contacts',
+    'Gizli sohbetler': 'Hidden chats',
+    'Sohbete uzun bas: favori veya gizle': 'Long-press a chat: favorite or hide',
+    'Temalar': 'Themes',
+    'Ayarlar': 'Settings',
+    'Dil': 'Language',
+    'Renk': 'Colour',
+    'Seçtiğin dil tüm ekranlarda geçerli olur ve bu cihazda saklanır.': 'The language you pick applies to all screens and is saved on this device.',
+    'Profili düzenle': 'Edit profile',
+    'Görünen ad ve fotoğraf': 'Display name and photo',
+    'Bildirimleri aç': 'Turn on notifications',
+    'Kapalıyken mesaj haber ver': 'Alert for messages when closed',
+    'Bildirimi dene': 'Test notification',
+    'Deneme bildirimi gönder': 'Send a test notification',
+    'Arka planda çalışma izni': 'Background permission',
+    'Pil izni ver, bildirimler kesilmesin': 'Allow battery use so alerts keep coming',
+    'APK indir': 'Download APK',
+    'Android uygulaması (v2.9)': 'Android app (v2.9)',
+    'Paylaş': 'Share',
+    'Bağlantıyı arkadaşına gönder': 'Send the link to a friend',
+    'Çıkış yap': 'Log out',
+    'Bu cihazdan çık': 'Leave this device',
+    'Solda bir kullanıcı adı ara, arkadaşlık isteği gönder. Sohbet ve arama doğrudan iki cihaz arasında kurulur.': 'Search a username on the left and send a friend request. Chat and calls go directly between two devices.',
+    'Konferans aç': 'Open conference',
+    'doğrudan bağlantı': 'direct connection',
+    'Sohbet': 'Chat',
+    'Bilgi': 'Info',
+    'Mesajı düzenliyorsun': 'Editing message',
+    'Vazgeç': 'Cancel',
+    'Yanıt:': 'Reply:',
+    'Gönder': 'Send',
+    'Kaydet': 'Save',
+    'Sesli mesaj': 'Voice message',
+    'Sesli mesaj kaydet': 'Record voice message',
+    'Sesli ara': 'Voice call',
+    'Görüntülü ara': 'Video call',
+    'Sohbet menüsü': 'Chat menu',
+    'Dosya ekle': 'Attach file',
+    'Kamera': 'Camera',
+    'Geri': 'Back',
+    '📷 Fotoğraf çek': '📷 Take photo',
+    '🎥 Video çek': '🎥 Record video',
+    'Ses kaydı… (en fazla 90 sn)': 'Recording… (max 90 s)',
+    'İptal': 'Cancel',
+    'Ekle': 'Add',
+    'Video sessiz başlar; sesi videonun içinden açabilirsin.': 'Video starts muted; you can turn the sound on inside the video.',
+    'yalnız bu cihazda': 'this device only',
+    'Liste': 'List',
+    'Mesajlar yalnız iki cihazda saklanır. Sunucuda kopya yoktur. Bağlantı WebRTC ile şifrelenir.': 'Messages are stored on the two devices only. There is no copy on a server. The connection is encrypted with WebRTC.',
+    'Konferans': 'Conference',
+    'En fazla 4 kişi': 'Up to 4 people',
+    'Aynı oda kodunu 4 kişiye kadar girin. Herkes birbirini doğrudan görür ve duyar. Sunucu görüntüyü taşımaz.': 'Up to 4 people enter the same room code. Everyone sees and hears each other directly. The server does not carry the video.',
+    'Oda kodu': 'Room code',
+    'Bağlan': 'Connect',
+    'Sadece ses': 'Audio only',
+    'İlk bağlanan odayı açar. Diğerleri aynı kodla katılır. En fazla 4 kişi.': 'The first to connect opens the room. Others join with the same code. Up to 4 people.',
+    'Sen': 'You',
+    'Bekleniyor…': 'Waiting…',
+    'Oda hazırlanıyor…': 'Preparing room…',
+    'Kopyala': 'Copy',
+    'Mikrofon': 'Microphone',
+    'Kapat': 'Hang up',
+    'arkadaşlık isteği gönderdi': 'sent a friend request',
+    'Sesli arama': 'Voice call',
+    'Görüntülü arama': 'Video call',
+    'Video kaydı ·': 'Video recording ·',
+    'Kamerayı çevir': 'Flip camera',
+    'Fotoğraf çek': 'Take photo',
+    'Fotoğraf seç': 'Choose photo',
+    'Fotoğrafı kaldır': 'Remove photo',
+    'Fotoğrafı sürükleyip kaydır. Çubukla veya iki parmakla yakınlaştır.': 'Drag the photo to move it. Zoom with the slider or two fingers.',
+    'Görünen ad (isteğe bağlı)': 'Display name (optional)',
+    'Kanka adın değişmez. Görünen ad ve fotoğrafın sohbette ve aramalarda görünür.': 'Your Kanka name does not change. Your display name and photo appear in chats and searches.',
+    'sohbet': 'chat',
+    '☆ Favoriye al': '☆ Add to favorites',
+    '★ Favoriden çıkar': '★ Remove from favorites',
+    'Sohbeti gizle': 'Hide chat',
+    'Gizliliği kaldır': 'Unhide',
+    'Sohbeti sil': 'Delete chat',
+    'Emin misin? Sohbeti sil': 'Are you sure? Delete chat',
+    'Mesaj': 'Message',
+    'Bu mesaj sende.': 'This message is yours.',
+    'Yanıtla': 'Reply',
+    'Emoji ile yanıtla': 'Reply with emoji',
+    'GIF ile yanıtla': 'Reply with GIF',
+    'Düzenle': 'Edit',
+    'Mesajı sil': 'Delete message',
+    'Tüm mesajlarımı sil': 'Delete all my messages',
+    'Eş ağı': 'Peer network',
+    'Kayıtlar tıpkı Jami gibi eşlerde/taşıyıcıda durur; sunucu içeriği okuyamaz, istek sınırı yoktur.': 'Records stay on peers/relays just like Jami; the server cannot read the content and there is no request limit.',
+    'PIN gir': 'Enter PIN',
+    '4 rakam gir.': 'Enter 4 digits.',
+    'Tamam': 'OK',
+    'Kanka hakkında': 'About Kanka',
+    'Kanka: sohbet, görüntülü görüşme, sosyal akış ve belgeler tanıtım görseli': 'Kanka: chat, video calls, social feed and documents promo image',
+    'Yeni ad üret': 'Generate new name',
+    'Profil': 'Profile',
+    'Bul': 'Search',
+    'Yeni kod': 'New code',
+    'Reddet': 'Reject',
+    'Kabul et': 'Accept',
+    'Fotoğraf': 'Photo',
+    'Profil fotoğrafını kırp': 'Crop profile photo',
+    'Yakınlaştır': 'Zoom',
+    'Örn. Kanka Ali': 'e.g. Kanka Ali',
+    'Video linkini yapıştır…': 'Paste video link…',
+    'Video linki': 'Video link',
+    'Yazmaya başla…': 'Start writing…',
+    /* --- bildirimler ve uyarılar --- */
+    'Favorilere eklendi': 'Added to favorites',
+    'Favoriden çıkarıldı': 'Removed from favorites',
+    'Gizlilik kaldırıldı': 'Unhidden',
+    'Sohbet gizlendi': 'Chat hidden',
+    'Sohbet silindi': 'Chat deleted',
+    'Gizli sohbette yeni mesaj': 'New message in a hidden chat',
+    'yeni mesaj': 'new message',
+    'PIN oluştur': 'Create PIN',
+    'PIN oluşturuldu': 'PIN created',
+    'Aynı PIN’i tekrar gir.': 'Enter the same PIN again.',
+    'PIN’ler aynı değil. Yeni PIN gir.': 'PINs do not match. Enter a new PIN.',
+    'PIN yanlış. Tekrar dene.': 'Wrong PIN. Try again.',
+    'Sohbeti gizlemek için 4 rakamlı bir PIN belirle.': 'Set a 4-digit PIN to hide the chat.',
+    'Gizli sohbetleri görmek için PIN’i gir.': 'Enter the PIN to see hidden chats.',
+    'Yıldız': 'Star',
+    'GIF gönderilemedi': 'GIF could not be sent',
+    'Bu mesaj sende. Sadece sen silebilir veya düzeltebilirsin.': 'This message is yours. Only you can delete or edit it.',
+    'Bu mesaj karşı taraftan. Yanıtlayabilirsin.': 'This message is from the other side. You can reply.',
+    'Mesajlar uçtan uca şifreli · sunucu okuyamaz': 'Messages are end-to-end encrypted · the server cannot read them',
+    'Taşıyıcı sunucu şu an yok. Mesajlar doğrudan eşten eşe gider; eş çevrimdışıysa bu cihazda bekler.': 'The relay server is down right now. Messages go directly peer-to-peer; if the peer is offline they wait on this device.',
+    'Silinecek mesajın yok': 'You have no messages to delete',
+    'Mesajların silindi': 'Your messages were deleted',
+    'Mesaj silindi': 'Message deleted',
+    'Önce bir sohbet seç': 'Choose a chat first',
+    'Sadece fotoğraf veya video eklenebilir': 'Only photos or videos can be added',
+    'Sadece video seç': 'Choose a video only',
+    'Video çok büyük (en fazla 8 MB)': 'Video is too large (max 8 MB)',
+    'Video açılamadı': 'Video could not be opened',
+    'Video gönderiliyor…': 'Sending video…',
+    'Sadece resim seç': 'Choose an image only',
+    'Resim açılamadı': 'Image could not be opened',
+    '📷 Fotoğraf': '📷 Photo',
+    'Başka fotoğraf seç': 'Choose another photo',
+    'Fotoğrafı değiştir': 'Change photo',
+    'Değişiklik yok': 'No changes',
+    'Profil kaydedildi': 'Profile saved',
+    'Bu cihaz ses kaydını desteklemiyor': 'This device cannot record audio',
+    'Mikrofon izni gerekli': 'Microphone permission is required',
+    'Ses kaydı başlatılamadı': 'Audio recording could not start',
+    'Kayıt boş': 'Recording is empty',
+    'Bu cihaz kamerayı desteklemiyor': 'This device does not support the camera',
+    'Kamera izni gerekli': 'Camera permission is required',
+    'Kamera henüz hazır değil, biraz bekle': 'Camera is not ready yet, wait a moment',
+    'Bu cihazda ikinci kamera yok': 'This device has no second camera',
+    'Bu cihaz video kaydını desteklemiyor': 'This device cannot record video',
+    'Kayıt sırasında kamera değişmez': 'Camera cannot be switched while recording',
+    'Video kaydı başlatılamadı': 'Video recording could not start',
+    'Video çok büyük, daha kısa dene': 'Video is too large, try a shorter one',
+    'Kişi çevrimdışı. Arama için uygulaması açık olmalı.': 'The person is offline. They must have the app open to receive a call.',
+    'Hazırlanıyor…': 'Preparing…',
+    'Davet gönderilemedi. İnterneti kontrol et.': 'Invite could not be sent. Check your internet.',
+    'Davet gitmedi': 'Invite did not go through',
+    'Çalıyor… Kabul bekleniyor': 'Ringing… Waiting for an answer',
+    'Arama açılmadı': 'Call did not open',
+    'Arama kurulamadı. Tekrar dene.': 'Call could not be set up. Try again.',
+    'Kabul gönderilemedi. İnterneti kontrol et.': 'Accept could not be sent. Check your internet.',
+    'Bağlanıyor…': 'Connecting…',
+    'Görüşme açık': 'Call is live',
+    'Bağlantı zayıf…': 'Weak connection…',
+    'Bağlantı kurulamadı. Tekrar dene.': 'Connection failed. Try again.',
+    'Katılımcı': 'Participant',
+    'Odaya katılınıyor…': 'Joining room…',
+    'Oda dolu · en fazla 4 kişi': 'Room is full · max 4 people',
+    'Oda kapandı': 'Room closed',
+    'Odaya bağlanılamadı': 'Could not connect to the room',
+    'Oda bulunamadı. Kodu kontrol et.': 'Room not found. Check the code.',
+    'Oda kodu en az 4 rakam': 'Room code needs at least 4 digits',
+    'Önce odaya bağlan': 'Connect to the room first',
+    'Kod kopyalandı': 'Code copied',
+    'Konferans kodu kopyalandı': 'Conference code copied',
+    'Mikrofon bulunamadı': 'Microphone not found',
+    'Mikrofon açık': 'Microphone on',
+    'Mikrofon kapalı': 'Microphone off',
+    'Kamera bulunamadı': 'Camera not found',
+    'Kamera açık': 'Camera on',
+    'Kamera kapalı': 'Camera off',
+    'Toplantı notları': 'Meeting notes',
+    'Yeni belge': 'New document',
+    'Adsız belge': 'Untitled document',
+    'az önce': 'just now',
+    'az önce kaydedildi': 'saved just now',
+    'Belge kaydedildi (yalnız bu cihaz)': 'Document saved (this device only)',
+    'Kimlik': 'Identity',
+    'Kullanıcı adı adres, cihaz parmak izi kimlik': 'Username is the address, device fingerprint is the identity',
+    'Bağlantı': 'Connection',
+    'WebRTC · DTLS ile şifreli': 'Encrypted with WebRTC · DTLS',
+    'Mesaj kaydı': 'Message history',
+    'Yalnız bu iki cihazda': 'On these two devices only',
+    'Sunucu': 'Server',
+    'İçerik görmez, kayıt tutmaz': 'Does not see content, keeps no logs',
+    'Çevrimdışı mesaj': 'Offline messages',
+    'Yok: iki taraf da açık olmalı': 'None: both sides must be online',
+    '❤️ Beğendin': '❤️ Liked',
+    '🤍 Beğen': '🤍 Like',
+    'Aç ↗': 'Open ↗',
+    'Kaldır': 'Remove',
+    'Yorum yaz…': 'Write a comment…',
+    'Yorum yaz': 'Write a comment',
+    'Henüz video yok': 'No videos yet',
+    'Yukarıdaki kutuya TikTok, YouTube, Instagram, Facebook veya X video linkini yapıştır. Video burada otomatik oynar; altına yorum yazabilir, emoji ile tepki verebilirsin.': 'Paste a TikTok, YouTube, Instagram, Facebook or X video link into the box above. The video plays here automatically; you can comment below and react with emoji.',
+    'Ekleniyor…': 'Adding…',
+    'Facebook linki açılamadı. Videoyu tarayıcıda açıp adres çubuğundaki linki yapıştır': 'The Facebook link could not be opened. Open the video in the browser and paste the link from the address bar',
+    'Desteklenen video linki yapıştır: TikTok, YouTube, Instagram, Facebook veya X': 'Paste a supported video link: TikTok, YouTube, Instagram, Facebook or X',
+    'Bu video akışta zaten var': 'This video is already in the feed',
+    'Akışa eklendi': 'Added to the feed',
+    'Bildirim kapalı': 'Notifications off',
+    'Bildirim açık': 'Notifications on',
+    'Bu tarayıcı bildirimi desteklemiyor': 'This browser does not support notifications',
+    'Kayıt olmadı': 'Could not register',
+    'Bildirimler açık': 'Notifications are on',
+    'Bildirim kaydı yapılamadı': 'Notification registration failed',
+    'Bildirim açılamadı': 'Notifications could not be enabled',
+    'Bildirim izni verilmedi': 'Notification permission not granted',
+    'Ad en az 3 karakter olmalı.': 'Name must be at least 3 characters.',
+    'Bu kullanıcı adı şu an başka bir cihazda açık. Başka bir ad seçin.': 'This username is open on another device right now. Choose another name.',
+    'Arka plan: açık (kilit ekranında bildirim gelir)': 'Background: on (alerts appear on the lock screen)',
+    'Arka plan: bildirim izni verilmedi': 'Background: notification permission not granted',
+    'Arka plan: servis bekleniyor': 'Background: service starting',
+    'Bu özellik APK içinde çalışır': 'This feature works in the APK',
+    'Deneme bildirimi gönderildi': 'Test notification sent',
+    'Bağlantı kopyalandı': 'Link copied',
+    'Kanka: şifreli sohbet ve görüntülü arama': 'Kanka: encrypted chat and video calls',
+    'Kanka konferansı': 'Kanka conference',
+    'İstek gönder': 'Send request',
+    'İstek gönderildi': 'Request sent',
+    'İstek gönderilemedi': 'Request could not be sent',
+    'Gönderildi': 'Sent',
+    'Tekrar dene': 'Try again',
+    'En az 3 karakter yazın.': 'Type at least 3 characters.',
+    'Bu sizin adınız.': 'This is your own name.',
+    'Aranıyor…': 'Searching…',
+    'Sohbet bulunamadı': 'Chat not found',
+    'Ses bulunamadı': 'Audio not found',
+    'Ses oynatılamadı': 'Audio could not be played',
+    'Sesli mesajı oynat': 'Play voice message',
+    'Sesli mesajı duraklat': 'Pause voice message',
+    'sesli mesaj': 'voice message',
+    'medya bulunamadı': 'media not found',
+    'Orijinal mesaj bulunamadı': 'Original message not found',
+    'Mesaj işlemleri': 'Message actions',
+    'yükleniyor…': 'loading…',
+    'Henüz kişi yok. Yukarıdan ara.': 'No contacts yet. Search above.',
+    'Tüm sohbetler gizli. PIN ile aç.': 'All chats are hidden. Open with PIN.',
+    'çevrimiçi': 'online',
+    'çevrimdışı': 'offline',
+    'Turkuaz': 'Turquoise',
+    'Deniz': 'Sea',
+    'Gece': 'Night',
+    'Kum': 'Sand',
+    'Gül': 'Rose',
+    'Leylak': 'Lilac',
+    'Kiraz': 'Cherry',
+    'Şeftali': 'Peach',
   },
   fr: {
-    chats: 'Discussions', searchPh: 'écrire un pseudo', requests: 'Demandes', contacts: 'Contacts',
-    hintLongPress: 'Appui long sur un chat : favori ou masquer', themes: 'Thèmes', settings: 'Paramètres', language: 'Langue',
-    profileEdit: 'Modifier le profil', profileEditSub: 'Nom affiché et photo',
-    notifOn: 'Activer les notifications', notifOnSub: 'Alerter des messages quand fermé',
-    testNotif: 'Tester la notification', testNotifSub: 'Envoyer une notification test',
-    battery: 'Autorisation en arrière-plan', batterySub: 'Autoriser la batterie pour garder les alertes',
-    apk: "Télécharger l'APK", apkSub: 'Application Android (v2.9)',
-    share: 'Partager', shareSub: 'Envoyer le lien à un ami',
-    logout: 'Se déconnecter', logoutSub: 'Quitter cet appareil',
-    tabChat: 'Discussion', tabFeed: 'Fil social', tabDocs: 'Documents', tabInfo: 'Infos',
-    message: 'Message', send: 'Envoyer', save: 'Enregistrer', voice: 'Message vocal',
-    cancel: 'Annuler', cancelShort: 'Annuler', back: 'Retour',
-    callAudio: 'Appel audio', callVideo: 'Appel vidéo', chatMenu: 'Menu du chat',
-    attach: 'Joindre un fichier', camera: 'Caméra',
-    camPhoto: '📷 Prendre une photo', camVideo: '🎥 Filmer',
-    recHint: 'Enregistrement… (90 s max)',
-    emptyTitle: 'Bienvenue sur Kanka',
-    emptyText: 'Cherche un pseudo à gauche et envoie une demande. Les discussions et appels passent directement entre deux appareils.',
-    openLive: 'Ouvrir une conférence',
-    favorite: '☆ Ajouter aux favoris', unfavorite: '★ Retirer des favoris',
-    hideChat: 'Masquer la discussion', unhideChat: 'Afficher',
-    deleteChat: 'Supprimer la discussion', deleteChatConfirm: 'Sûr ? Supprimer la discussion',
-    hiddenChats: (n) => `🔒 Discussions masquées (${n})`, lockedHidden: (n) => `🔓 Verrouiller les discussions masquées (${n})`,
-    reply: 'Répondre', emojiReply: 'Répondre avec un emoji', gifReply: 'Répondre avec un GIF',
-    edit: 'Modifier', deleteMsg: 'Supprimer le message', purgeMsg: 'Supprimer tous mes messages',
-    editing: 'Modification du message',
+    'Kanka — eşler arası sohbet': 'Kanka — discussion pair à pair',
+    'Anonim · Güvenli · Eşler arası': 'Anonyme · Sécurisé · Pair à pair',
+    'Telefon numarası istemez. Anonim kimliğinle sohbet et, görüntülü ve sesli görüş.': 'Aucun numéro de téléphone. Discutez avec votre identité anonyme, passez des appels vidéo et audio.',
+    'Anonim kayıt': 'Inscription anonyme',
+    'Telefon numarası istemez. Anonim bilgilerle başla.': 'Aucun numéro demandé. Commencez avec des informations anonymes.',
+    'Sohbet & görüşme': 'Discussion et appels',
+    'Yazılı sohbet, görüntülü ve sesli görüşmeler.': 'Discussions écrites, appels vidéo et audio.',
+    'Sosyal Akış': 'Fil social',
+    'Kankanla TikTok, YouTube, Instagram, Facebook ve X videolarını paylaş.': 'Partagez des vidéos TikTok, YouTube, Instagram, Facebook et X avec votre ami.',
+    'Belgeler': 'Documents',
+    'PDF, video ve APK dosyalarını ücretsiz bulut hizmetiyle sakla.': 'Stockez des PDF, vidéos et APK avec le service cloud gratuit.',
+    'Gizlilik & favoriler': 'Confidentialité et favoris',
+    'Sohbetleri PIN ile gizle, sevdiklerini favoriye ekle.': 'Masquez des discussions avec un code PIN et ajoutez vos favoris.',
+    'tarafından üretilmiştir.': 'a créé cette application.',
+    'Kopyalama suçtur.': 'La copie est un délit.',
+    "Kanka'ya hoş geldin": 'Bienvenue sur Kanka',
+    'Kimlik bir anahtar çiftidir. Sunucu yoktur. Adın aynı zamanda adresindir; başka biri aynı adı kullanıyorsa sana ulaşamaz.': "Votre identité est une paire de clés. Il n'y a pas de serveur. Votre nom est aussi votre adresse ; si quelqu'un d'autre utilise le même nom, il ne peut pas vous joindre.",
+    'Anonim kullanıcı adı': 'Pseudo anonyme',
+    'Parmak izi (cihaz anahtarı)': "Empreinte (clé de l'appareil)",
+    'Tema': 'Thème',
+    'Başla': 'Commencer',
+    'Veriler yalnız bu cihazda kalır. Sohbetler sunucuya yazılmaz.': 'Les données restent sur cet appareil. Les discussions ne sont pas envoyées à un serveur.',
+    'APK indir · Android (v2.9)': "Télécharger l'APK · Android (v2.9)",
+    'Sohbetler': 'Discussions',
+    'Medya': 'Média',
+    'kullanıcı adı yaz': 'écrire un pseudo',
+    'görüşme açık': 'appel en cours',
+    'bekleniyor': 'en attente',
+    'bağlanıyor': 'connexion',
+    'bağlanıyor…': 'connexion…',
+    'ad kullanımda': 'nom déjà utilisé',
+    'bağlantı hatası': 'erreur de connexion',
+    'İstekler': 'Demandes',
+    'Kişiler': 'Contacts',
+    'Gizli sohbetler': 'Discussions masquées',
+    'Sohbete uzun bas: favori veya gizle': 'Appui long sur un chat : favori ou masquer',
+    'Temalar': 'Thèmes',
+    'Ayarlar': 'Paramètres',
+    'Dil': 'Langue',
+    'Renk': 'Couleur',
+    'Seçtiğin dil tüm ekranlarda geçerli olur ve bu cihazda saklanır.': "La langue choisie s'applique à tous les écrans et est enregistrée sur cet appareil.",
+    'Profili düzenle': 'Modifier le profil',
+    'Görünen ad ve fotoğraf': 'Nom affiché et photo',
+    'Bildirimleri aç': 'Activer les notifications',
+    'Kapalıyken mesaj haber ver': 'Alerter des messages quand fermé',
+    'Bildirimi dene': 'Tester la notification',
+    'Deneme bildirimi gönder': 'Envoyer une notification test',
+    'Arka planda çalışma izni': 'Autorisation en arrière-plan',
+    'Pil izni ver, bildirimler kesilmesin': 'Autoriser la batterie pour garder les alertes',
+    'APK indir': "Télécharger l'APK",
+    'Android uygulaması (v2.9)': 'Application Android (v2.9)',
+    'Paylaş': 'Partager',
+    'Bağlantıyı arkadaşına gönder': 'Envoyer le lien à un ami',
+    'Çıkış yap': 'Se déconnecter',
+    'Bu cihazdan çık': 'Quitter cet appareil',
+    'Solda bir kullanıcı adı ara, arkadaşlık isteği gönder. Sohbet ve arama doğrudan iki cihaz arasında kurulur.': 'Cherchez un pseudo à gauche et envoyez une demande. Les discussions et appels passent directement entre deux appareils.',
+    'Konferans aç': 'Ouvrir une conférence',
+    'doğrudan bağlantı': 'connexion directe',
+    'Sohbet': 'Discussion',
+    'Bilgi': 'Infos',
+    'Mesajı düzenliyorsun': 'Modification du message',
+    'Vazgeç': 'Annuler',
+    'Yanıt:': 'Réponse :',
+    'Gönder': 'Envoyer',
+    'Kaydet': 'Enregistrer',
+    'Sesli mesaj': 'Message vocal',
+    'Sesli mesaj kaydet': 'Enregistrer un message vocal',
+    'Sesli ara': 'Appel audio',
+    'Görüntülü ara': 'Appel vidéo',
+    'Sohbet menüsü': 'Menu du chat',
+    'Dosya ekle': 'Joindre un fichier',
+    'Kamera': 'Caméra',
+    'Geri': 'Retour',
+    '📷 Fotoğraf çek': '📷 Prendre une photo',
+    '🎥 Video çek': '🎥 Filmer',
+    'Ses kaydı… (en fazla 90 sn)': 'Enregistrement… (90 s max)',
+    'İptal': 'Annuler',
+    'Ekle': 'Ajouter',
+    'Video sessiz başlar; sesi videonun içinden açabilirsin.': 'La vidéo démarre sans son ; activez le son dans la vidéo.',
+    'yalnız bu cihazda': 'cet appareil uniquement',
+    'Liste': 'Liste',
+    'Mesajlar yalnız iki cihazda saklanır. Sunucuda kopya yoktur. Bağlantı WebRTC ile şifrelenir.': 'Les messages sont stockés sur les deux appareils uniquement. Aucune copie sur un serveur. La connexion est chiffrée avec WebRTC.',
+    'Konferans': 'Conférence',
+    'En fazla 4 kişi': "Jusqu'à 4 personnes",
+    'Aynı oda kodunu 4 kişiye kadar girin. Herkes birbirini doğrudan görür ve duyar. Sunucu görüntüyü taşımaz.': "Jusqu'à 4 personnes saisissent le même code de salle. Chacun voit et entend les autres directement. Le serveur ne transporte pas la vidéo.",
+    'Oda kodu': 'Code de la salle',
+    'Bağlan': 'Rejoindre',
+    'Sadece ses': 'Audio seulement',
+    'İlk bağlanan odayı açar. Diğerleri aynı kodla katılır. En fazla 4 kişi.': 'Le premier connecté ouvre la salle. Les autres rejoignent avec le même code. 4 personnes max.',
+    'Sen': 'Vous',
+    'Bekleniyor…': 'En attente…',
+    'Oda hazırlanıyor…': 'Préparation de la salle…',
+    'Kopyala': 'Copier',
+    'Mikrofon': 'Microphone',
+    'Kapat': 'Raccrocher',
+    'arkadaşlık isteği gönderdi': "a envoyé une demande d'ami",
+    'Sesli arama': 'Appel audio',
+    'Görüntülü arama': 'Appel vidéo',
+    'Video kaydı ·': 'Enregistrement vidéo ·',
+    'Kamerayı çevir': 'Changer de caméra',
+    'Fotoğraf çek': 'Prendre une photo',
+    'Fotoğraf seç': 'Choisir une photo',
+    'Fotoğrafı kaldır': 'Retirer la photo',
+    'Fotoğrafı sürükleyip kaydır. Çubukla veya iki parmakla yakınlaştır.': 'Faites glisser la photo pour la déplacer. Zoomez avec le curseur ou deux doigts.',
+    'Görünen ad (isteğe bağlı)': 'Nom affiché (facultatif)',
+    'Kanka adın değişmez. Görünen ad ve fotoğrafın sohbette ve aramalarda görünür.': 'Votre nom Kanka ne change pas. Votre nom affiché et votre photo apparaissent dans les discussions et les recherches.',
+    'sohbet': 'discussion',
+    '☆ Favoriye al': '☆ Ajouter aux favoris',
+    '★ Favoriden çıkar': '★ Retirer des favoris',
+    'Sohbeti gizle': 'Masquer la discussion',
+    'Gizliliği kaldır': 'Afficher',
+    'Sohbeti sil': 'Supprimer la discussion',
+    'Emin misin? Sohbeti sil': 'Sûr ? Supprimer la discussion',
+    'Mesaj': 'Message',
+    'Bu mesaj sende.': 'Ce message est le vôtre.',
+    'Yanıtla': 'Répondre',
+    'Emoji ile yanıtla': 'Répondre avec un emoji',
+    'GIF ile yanıtla': 'Répondre avec un GIF',
+    'Düzenle': 'Modifier',
+    'Mesajı sil': 'Supprimer le message',
+    'Tüm mesajlarımı sil': 'Supprimer tous mes messages',
+    'Eş ağı': 'Réseau pair à pair',
+    'Kayıtlar tıpkı Jami gibi eşlerde/taşıyıcıda durur; sunucu içeriği okuyamaz, istek sınırı yoktur.': "Les enregistrements restent sur les pairs/relais comme avec Jami ; le serveur ne peut pas lire le contenu et il n'y a pas de limite de requêtes.",
+    'PIN gir': 'Saisir le PIN',
+    '4 rakam gir.': 'Saisissez 4 chiffres.',
+    'Tamam': 'OK',
+    'Kanka hakkında': 'À propos de Kanka',
+    'Kanka: sohbet, görüntülü görüşme, sosyal akış ve belgeler tanıtım görseli': 'Image de présentation de Kanka : discussion, appels vidéo, fil social et documents',
+    'Yeni ad üret': 'Générer un nouveau nom',
+    'Profil': 'Profil',
+    'Bul': 'Chercher',
+    'Yeni kod': 'Nouveau code',
+    'Reddet': 'Refuser',
+    'Kabul et': 'Accepter',
+    'Fotoğraf': 'Photo',
+    'Profil fotoğrafını kırp': 'Recadrer la photo de profil',
+    'Yakınlaştır': 'Zoom',
+    'Örn. Kanka Ali': 'Ex. Kanka Ali',
+    'Video linkini yapıştır…': 'Collez le lien vidéo…',
+    'Video linki': 'Lien vidéo',
+    'Yazmaya başla…': 'Commencez à écrire…',
+    /* --- notifications et alertes --- */
+    'Favorilere eklendi': 'Ajouté aux favoris',
+    'Favoriden çıkarıldı': 'Retiré des favoris',
+    'Gizlilik kaldırıldı': 'Discussion affichée',
+    'Sohbet gizlendi': 'Discussion masquée',
+    'Sohbet silindi': 'Discussion supprimée',
+    'Gizli sohbette yeni mesaj': 'Nouveau message dans une discussion masquée',
+    'yeni mesaj': 'nouveau message',
+    'PIN oluştur': 'Créer un code PIN',
+    'PIN oluşturuldu': 'Code PIN créé',
+    'Aynı PIN’i tekrar gir.': 'Saisissez à nouveau le même code PIN.',
+    'PIN’ler aynı değil. Yeni PIN gir.': 'Les codes PIN ne correspondent pas. Saisissez un nouveau code.',
+    'PIN yanlış. Tekrar dene.': 'Code PIN incorrect. Réessayez.',
+    'Sohbeti gizlemek için 4 rakamlı bir PIN belirle.': 'Définissez un code PIN à 4 chiffres pour masquer la discussion.',
+    'Gizli sohbetleri görmek için PIN’i gir.': 'Saisissez le code PIN pour voir les discussions masquées.',
+    'Yıldız': 'Étoile',
+    'GIF gönderilemedi': "Impossible d'envoyer le GIF",
+    'Bu mesaj sende. Sadece sen silebilir veya düzeltebilirsin.': 'Ce message est le vôtre. Vous seul pouvez le supprimer ou le modifier.',
+    'Bu mesaj karşı taraftan. Yanıtlayabilirsin.': "Ce message vient de l'autre personne. Vous pouvez répondre.",
+    'Mesajlar uçtan uca şifreli · sunucu okuyamaz': 'Messages chiffrés de bout en bout · le serveur ne peut pas les lire',
+    'Taşıyıcı sunucu şu an yok. Mesajlar doğrudan eşten eşe gider; eş çevrimdışıysa bu cihazda bekler.': "Le serveur relais est indisponible. Les messages passent directement de pair à pair ; si le pair est hors ligne, ils attendent sur cet appareil.",
+    'Silinecek mesajın yok': "Vous n'avez aucun message à supprimer",
+    'Mesajların silindi': 'Vos messages ont été supprimés',
+    'Mesaj silindi': 'Message supprimé',
+    'Önce bir sohbet seç': "Choisissez d'abord une discussion",
+    'Sadece fotoğraf veya video eklenebilir': 'Seules des photos ou vidéos peuvent être ajoutées',
+    'Sadece video seç': 'Choisissez uniquement une vidéo',
+    'Video çok büyük (en fazla 8 MB)': 'Vidéo trop volumineuse (8 Mo max)',
+    'Video açılamadı': "Impossible d'ouvrir la vidéo",
+    'Video gönderiliyor…': 'Envoi de la vidéo…',
+    'Sadece resim seç': 'Choisissez uniquement une image',
+    'Resim açılamadı': "Impossible d'ouvrir l'image",
+    '📷 Fotoğraf': '📷 Photo',
+    'Başka fotoğraf seç': 'Choisir une autre photo',
+    'Fotoğrafı değiştir': 'Changer la photo',
+    'Değişiklik yok': 'Aucune modification',
+    'Profil kaydedildi': 'Profil enregistré',
+    'Bu cihaz ses kaydını desteklemiyor': "Cet appareil ne peut pas enregistrer l'audio",
+    'Mikrofon izni gerekli': 'Autorisation du microphone requise',
+    'Ses kaydı başlatılamadı': "Impossible de démarrer l'enregistrement audio",
+    'Kayıt boş': 'Enregistrement vide',
+    'Bu cihaz kamerayı desteklemiyor': 'Cet appareil ne prend pas en charge la caméra',
+    'Kamera izni gerekli': 'Autorisation de la caméra requise',
+    'Kamera henüz hazır değil, biraz bekle': "La caméra n'est pas encore prête, patientez",
+    'Bu cihazda ikinci kamera yok': "Cet appareil n'a pas de deuxième caméra",
+    'Bu cihaz video kaydını desteklemiyor': 'Cet appareil ne peut pas enregistrer de vidéo',
+    'Kayıt sırasında kamera değişmez': "Impossible de changer de caméra pendant l'enregistrement",
+    'Video kaydı başlatılamadı': "Impossible de démarrer l'enregistrement vidéo",
+    'Video çok büyük, daha kısa dene': 'Vidéo trop volumineuse, essayez plus court',
+    'Kişi çevrimdışı. Arama için uygulaması açık olmalı.': "La personne est hors ligne. Son application doit être ouverte pour recevoir un appel.",
+    'Hazırlanıyor…': 'Préparation…',
+    'Davet gönderilemedi. İnterneti kontrol et.': "Impossible d'envoyer l'invitation. Vérifiez votre connexion.",
+    'Davet gitmedi': "L'invitation n'est pas partie",
+    'Çalıyor… Kabul bekleniyor': 'Sonnerie… En attente de réponse',
+    'Arama açılmadı': "L'appel ne s'est pas ouvert",
+    'Arama kurulamadı. Tekrar dene.': "Impossible d'établir l'appel. Réessayez.",
+    'Kabul gönderilemedi. İnterneti kontrol et.': "Impossible d'envoyer l'acceptation. Vérifiez votre connexion.",
+    'Bağlanıyor…': 'Connexion…',
+    'Görüşme açık': 'Appel en cours',
+    'Bağlantı zayıf…': 'Connexion faible…',
+    'Bağlantı kurulamadı. Tekrar dene.': 'Connexion impossible. Réessayez.',
+    'Katılımcı': 'Participant',
+    'Odaya katılınıyor…': 'Connexion à la salle…',
+    'Oda dolu · en fazla 4 kişi': 'Salle pleine · 4 personnes max',
+    'Oda kapandı': 'Salle fermée',
+    'Odaya bağlanılamadı': 'Impossible de rejoindre la salle',
+    'Oda bulunamadı. Kodu kontrol et.': 'Salle introuvable. Vérifiez le code.',
+    'Oda kodu en az 4 rakam': 'Le code de la salle doit avoir au moins 4 chiffres',
+    'Önce odaya bağlan': "Rejoignez d'abord la salle",
+    'Kod kopyalandı': 'Code copié',
+    'Konferans kodu kopyalandı': 'Code de la conférence copié',
+    'Mikrofon bulunamadı': 'Microphone introuvable',
+    'Mikrofon açık': 'Microphone activé',
+    'Mikrofon kapalı': 'Microphone désactivé',
+    'Kamera bulunamadı': 'Caméra introuvable',
+    'Kamera açık': 'Caméra activée',
+    'Kamera kapalı': 'Caméra désactivée',
+    'Toplantı notları': 'Notes de réunion',
+    'Yeni belge': 'Nouveau document',
+    'Adsız belge': 'Document sans titre',
+    'az önce': "à l'instant",
+    'az önce kaydedildi': "enregistré à l'instant",
+    'Belge kaydedildi (yalnız bu cihaz)': 'Document enregistré (cet appareil uniquement)',
+    'Kimlik': 'Identité',
+    'Kullanıcı adı adres, cihaz parmak izi kimlik': "Le pseudo est l'adresse, l'empreinte de l'appareil est l'identité",
+    'Bağlantı': 'Connexion',
+    'WebRTC · DTLS ile şifreli': 'Chiffré avec WebRTC · DTLS',
+    'Mesaj kaydı': 'Historique des messages',
+    'Yalnız bu iki cihazda': 'Sur ces deux appareils uniquement',
+    'Sunucu': 'Serveur',
+    'İçerik görmez, kayıt tutmaz': 'Ne voit pas le contenu, ne garde aucun journal',
+    'Çevrimdışı mesaj': 'Messages hors ligne',
+    'Yok: iki taraf da açık olmalı': 'Aucun : les deux côtés doivent être en ligne',
+    '❤️ Beğendin': '❤️ Aimé',
+    '🤍 Beğen': "🤍 J'aime",
+    'Aç ↗': 'Ouvrir ↗',
+    'Kaldır': 'Retirer',
+    'Yorum yaz…': 'Écrire un commentaire…',
+    'Yorum yaz': 'Écrire un commentaire',
+    'Henüz video yok': 'Aucune vidéo',
+    'Yukarıdaki kutuya TikTok, YouTube, Instagram, Facebook veya X video linkini yapıştır. Video burada otomatik oynar; altına yorum yazabilir, emoji ile tepki verebilirsin.': 'Collez un lien vidéo TikTok, YouTube, Instagram, Facebook ou X dans la case ci-dessus. La vidéo se lit ici automatiquement ; vous pouvez commenter et réagir avec des emojis.',
+    'Ekleniyor…': 'Ajout…',
+    'Facebook linki açılamadı. Videoyu tarayıcıda açıp adres çubuğundaki linki yapıştır': "Le lien Facebook n'a pas pu être ouvert. Ouvrez la vidéo dans le navigateur et collez le lien de la barre d'adresse",
+    'Desteklenen video linki yapıştır: TikTok, YouTube, Instagram, Facebook veya X': 'Collez un lien vidéo pris en charge : TikTok, YouTube, Instagram, Facebook ou X',
+    'Bu video akışta zaten var': 'Cette vidéo est déjà dans le fil',
+    'Akışa eklendi': 'Ajouté au fil',
+    'Bildirim kapalı': 'Notifications désactivées',
+    'Bildirim açık': 'Notifications activées',
+    'Bu tarayıcı bildirimi desteklemiyor': 'Ce navigateur ne prend pas en charge les notifications',
+    'Kayıt olmadı': 'Inscription échouée',
+    'Bildirimler açık': 'Notifications activées',
+    'Bildirim kaydı yapılamadı': "Échec de l'enregistrement des notifications",
+    'Bildirim açılamadı': "Impossible d'activer les notifications",
+    'Bildirim izni verilmedi': 'Autorisation de notification refusée',
+    'Ad en az 3 karakter olmalı.': 'Le nom doit contenir au moins 3 caractères.',
+    'Bu kullanıcı adı şu an başka bir cihazda açık. Başka bir ad seçin.': "Ce pseudo est déjà ouvert sur un autre appareil. Choisissez un autre nom.",
+    'Arka plan: açık (kilit ekranında bildirim gelir)': "Arrière-plan : actif (alertes sur l'écran verrouillé)",
+    'Arka plan: bildirim izni verilmedi': "Arrière-plan : autorisation de notification refusée",
+    'Arka plan: servis bekleniyor': 'Arrière-plan : service en attente',
+    'Bu özellik APK içinde çalışır': "Cette fonction ne marche que dans l'APK",
+    'Deneme bildirimi gönderildi': 'Notification test envoyée',
+    'Bağlantı kopyalandı': 'Lien copié',
+    'Kanka: şifreli sohbet ve görüntülü arama': 'Kanka : discussion chiffrée et appels vidéo',
+    'Kanka konferansı': 'Conférence Kanka',
+    'İstek gönder': 'Envoyer la demande',
+    'İstek gönderildi': 'Demande envoyée',
+    'İstek gönderilemedi': 'Demande non envoyée',
+    'Gönderildi': 'Envoyé',
+    'Tekrar dene': 'Réessayer',
+    'En az 3 karakter yazın.': 'Saisissez au moins 3 caractères.',
+    'Bu sizin adınız.': "C'est votre propre nom.",
+    'Aranıyor…': 'Recherche…',
+    'Sohbet bulunamadı': 'Discussion introuvable',
+    'Ses bulunamadı': 'Audio introuvable',
+    'Ses oynatılamadı': "Impossible de lire l'audio",
+    'Sesli mesajı oynat': 'Lire le message vocal',
+    'Sesli mesajı duraklat': 'Mettre le message vocal en pause',
+    'sesli mesaj': 'message vocal',
+    'medya bulunamadı': 'média introuvable',
+    'Orijinal mesaj bulunamadı': "Message d'origine introuvable",
+    'Mesaj işlemleri': 'Actions du message',
+    'yükleniyor…': 'chargement…',
+    'Henüz kişi yok. Yukarıdan ara.': 'Aucun contact. Cherchez ci-dessus.',
+    'Tüm sohbetler gizli. PIN ile aç.': 'Toutes les discussions sont masquées. Ouvrez avec le PIN.',
+    'çevrimiçi': 'en ligne',
+    'çevrimdışı': 'hors ligne',
+    'Turkuaz': 'Turquoise',
+    'Deniz': 'Mer',
+    'Gece': 'Nuit',
+    'Kum': 'Sable',
+    'Gül': 'Rose',
+    'Leylak': 'Lilas',
+    'Kiraz': 'Cerise',
+    'Şeftali': 'Pêche',
   },
 };
 
-function L(key, ...args) {
-  const dict = I18N[state.lang] || I18N.tr;
-  let value = dict[key];
-  if (value === undefined) value = I18N.tr[key];
-  if (typeof value === 'function') return value(...args);
-  return value === undefined ? key : value;
+/* Kalıplı metinler: [Türkçe desen, İngilizce, Fransızca]. Yakalanan parçalar $1, $2 ile korunur. */
+const I18N_RULES = [
+  [/^(.+) isteği kabul etti$/, '$1 accepted the request', '$1 a accepté la demande'],
+  [/^(.+) isteği reddetti$/, '$1 rejected the request', '$1 a refusé la demande'],
+  [/^(.+) aramayı reddetti$/, '$1 declined the call', "$1 a refusé l'appel"],
+  [/^(.+) eklendi · yanıt bekliyor$/, '$1 added · waiting for reply', '$1 ajouté · en attente de réponse'],
+  [/^(.+) eklendi$/, '$1 added', '$1 ajouté'],
+  [/^(.+) bir (.+) videosu ekledi$/, '$1 added a $2 video', '$1 a ajouté une vidéo $2'],
+  [/^(.+) okudu$/, '$1 read it', "$1 l'a lu"],
+  [/^(.+) · iletildi$/, '$1 · delivered', '$1 · remis'],
+  [/^(.+): yeni mesaj$/, '$1: new message', '$1 : nouveau message'],
+  [/^(.+) · sohbet$/, '$1 · chat', '$1 · discussion'],
+  [/^“(.+)” sohbetini gizlemek için PIN’i gir\.$/, 'Enter the PIN to hide the chat with “$1”.', 'Saisissez le code PIN pour masquer la discussion avec « $1 ».'],
+  [/^“(.+)” şu an bulunamadı\. Taşıyıcı sunucu kapalı; kişi uygulamayı açık tutuyorsa tekrar dene\.$/, '“$1” was not found right now. The relay server is down; if the person has the app open, try again.', '« $1 » est introuvable pour le moment. Le serveur relais est indisponible ; si la personne a l’application ouverte, réessayez.'],
+  [/^“(.+)” bulunamadı\. Kişi en az bir kez giriş yapmış olmalı\.$/, '“$1” was not found. The person must have signed in at least once.', '« $1 » est introuvable. La personne doit s’être connectée au moins une fois.'],
+  [/^zaten kişilerinde · (.+)$/, 'already in your contacts · $1', 'déjà dans vos contacts · $1'],
+  [/^son görülme dün (.+)$/, 'last seen yesterday $1', 'vu hier à $1'],
+  [/^son görülme (\d{2}\.\d{2}) (.+)$/, 'last seen $1 $2', 'vu le $1 à $2'],
+  [/^son görülme (.+)$/, 'last seen $1', 'vu à $1'],
+  [/^Tema: (.+)$/, 'Theme: $1', 'Thème : $1'],
+  [/^Emoji (.+)$/, 'Emoji $1', 'Emoji $1'],
+  [/^GIF (.+)$/, 'GIF $1', 'GIF $1'],
+  [/^Oda açık · 1\/(\d+) kişi$/, 'Room open · 1/$1 person', 'Salle ouverte · 1/$1 personne'],
+  [/^(\d+\/\d+) kişi · görüşme açık$/, '$1 people · call live', '$1 personnes · appel en cours'],
+  [/^(\d+\/\d+) kişi · bekleniyor$/, '$1 people · waiting', '$1 personnes · en attente'],
+  [/^Bağlantı hatası: (.+)$/, 'Connection error: $1', 'Erreur de connexion : $1'],
+  [/^Bağlantı: (.+)$/, 'Link: $1', 'Lien : $1'],
+  [/^Oda kodu: (.+)$/, 'Room code: $1', 'Code de la salle : $1'],
+  [/^Kanka konferansına katıl\. Oda kodu: (\d+)/, 'Join the Kanka conference. Room code: $1', 'Rejoignez la conférence Kanka. Code de la salle : $1'],
+  [/^Kanka konferansı · Oda kodu: (\d+)/, 'Kanka conference · Room code: $1', 'Conférence Kanka · Code de la salle : $1'],
+  [/^🔒 Gizli sohbetler \((\d+)\)$/, '🔒 Hidden chats ($1)', '🔒 Discussions masquées ($1)'],
+  [/^🔓 Gizli sohbetleri kilitle \((\d+)\)$/, '🔓 Lock hidden chats ($1)', '🔓 Verrouiller les discussions masquées ($1)'],
+  [/^🎥 Video \((.+)\)$/, '🎥 Video ($1)', '🎥 Vidéo ($1)'],
+  [/^🎤 Sesli mesaj \((.+)\)$/, '🎤 Voice message ($1)', '🎤 Message vocal ($1)'],
+  [/^(\d{1,2}:\d{2}) · bekliyor$/, '$1 · pending', '$1 · en attente'],
+  [/^(.+) · düzenlendi$/, '$1 · edited', '$1 · modifié'],
+  [/^(.+) · yükleniyor…$/, '$1 · loading…', '$1 · chargement…'],
+];
+
+/* Türkçe bir metnin seçili dildeki karşılığını döndürür. */
+function localize(text) {
+  if (state.lang === 'tr' || !text) return text;
+  const raw = String(text);
+  const key = raw.trim().replace(/\s+/g, ' ');
+  if (!key) return text;
+  const dict = I18N[state.lang] || {};
+  let out = null;
+  if (Object.prototype.hasOwnProperty.call(dict, key)) {
+    out = dict[key];
+  } else {
+    for (const [pattern, en, fr] of I18N_RULES) {
+      if (pattern.test(key)) {
+        out = key.replace(pattern, state.lang === 'fr' ? fr : en);
+        break;
+      }
+    }
+  }
+  if (out === null || out === undefined) return text;
+  const lead = raw.match(/^\s*/)[0];
+  const tail = raw.match(/\s*$/)[0];
+  return lead + out + tail;
+}
+
+/* DOM'u yerinde çevir: metin düğümleri ve placeholder/title/aria-label.
+   Özgün Türkçe metin saklanır; böylece dil değişince her şey yeniden çevrilir. */
+const i18nText = new WeakMap();
+const i18nAttrs = new WeakMap();
+
+function skipI18nText(node) {
+  const el = node.nodeType === 3 ? node.parentElement : node;
+  if (!el || !el.closest) return true;
+  if (el.closest('.no-i18n, script, style, textarea, #doc-body, #doc-title, #profile-alias')) return true;
+  // Mesaj balonunun kendi metni ve alıntı metni kullanıcı içeriğidir; çevrilmez.
+  if (el.matches('.msg:not(.system), .cloud-reply')) return true;
+  if (el.closest('.msg-name, .who strong, .peer-meta strong, #feed .feed-author')) return true;
+  return false;
+}
+
+function localizeTextNode(node) {
+  const current = node.nodeValue;
+  if (!current || !current.trim()) return;
+  if (skipI18nText(node)) return;
+  let rec = i18nText.get(node);
+  if (!rec) rec = { orig: current, out: current };
+  else if (current !== rec.out && current !== rec.orig) rec.orig = current;
+  const out = localize(rec.orig);
+  rec.out = out;
+  i18nText.set(node, rec);
+  if (out !== current) node.nodeValue = out;
+}
+
+function localizeAttrs(el) {
+  if (!el || el.nodeType !== 1) return;
+  for (const name of ['placeholder', 'title', 'aria-label']) {
+    if (!el.hasAttribute(name)) continue;
+    const current = el.getAttribute(name);
+    if (!current || !current.trim()) continue;
+    let map = i18nAttrs.get(el);
+    if (!map) { map = {}; i18nAttrs.set(el, map); }
+    let rec = map[name];
+    if (!rec) rec = { orig: current, out: current };
+    else if (current !== rec.out && current !== rec.orig) rec.orig = current;
+    const out = localize(rec.orig);
+    rec.out = out;
+    map[name] = rec;
+    if (out !== current) el.setAttribute(name, out);
+  }
+}
+
+function localizeTree(root) {
+  if (!root) return;
+  try {
+    if (root.nodeType === 3) {
+      localizeTextNode(root);
+      return;
+    }
+    if (root.nodeType !== 1 && root.nodeType !== 9 && root.nodeType !== 11) return;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let node = walker.nextNode();
+    while (node) {
+      localizeTextNode(node);
+      node = walker.nextNode();
+    }
+    if (root.nodeType === 1) localizeAttrs(root);
+    if (root.querySelectorAll) {
+      root.querySelectorAll('[placeholder], [title], [aria-label]').forEach(localizeAttrs);
+    }
+  } catch (error) { /* yok */ }
+}
+
+let i18nBusy = false;
+const i18nObserver = new MutationObserver((mutations) => {
+  if (i18nBusy) return;
+  i18nBusy = true;
+  try {
+    for (const m of mutations) {
+      if (m.type === 'childList') {
+        m.addedNodes.forEach((n) => {
+          if (n.nodeType === 3) localizeTextNode(n);
+          else if (n.nodeType === 1) localizeTree(n);
+        });
+      } else if (m.type === 'characterData') {
+        localizeTextNode(m.target);
+      } else if (m.type === 'attributes') {
+        localizeAttrs(m.target);
+      }
+    }
+  } finally {
+    i18nBusy = false;
+  }
+});
+
+function watchLanguage() {
+  if (!document.body || watchLanguage.done) return;
+  watchLanguage.done = true;
+  i18nObserver.observe(document.body, {
+    childList: true,
+    subtree: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: ['placeholder', 'title', 'aria-label'],
+  });
 }
 
 /* Seçilen dili tüm ekrana uygula; seçim cihazda saklanır. */
@@ -145,27 +813,33 @@ function applyLang(code) {
   state.lang = lang;
   document.documentElement.lang = lang;
   saveProfile({ lang });
-  $$('[data-i18n]').forEach((el) => { el.textContent = L(el.dataset.i18n); });
-  $$('[data-i18n-ph]').forEach((el) => { el.setAttribute('placeholder', L(el.dataset.i18nPh)); });
-  $$('[data-i18n-title]').forEach((el) => {
-    const text = L(el.dataset.i18nTitle);
-    el.setAttribute('title', text);
-    el.setAttribute('aria-label', text);
-  });
   const info = LANGS[lang];
+  updateHiddenBtn();
+  syncSendMode();
   const current = $('#prefs-lang-code');
   if (current) current.textContent = `${info.short} ${info.flag}`;
   const sub = $('#prefs-lang-sub');
   if (sub) sub.textContent = `${info.name} · ${info.country}`;
+  const railFlag = $('#rail-lang-flag');
+  if (railFlag) railFlag.textContent = info.flag;
+  const railCode = $('#rail-lang-code');
+  if (railCode) railCode.textContent = info.short;
+  const railLang = $('#rail-lang');
+  if (railLang) {
+    const label = `${info.name} · ${info.country}`;
+    railLang.setAttribute('title', label);
+    railLang.setAttribute('aria-label', label);
+  }
   $$('.lang-btn').forEach((b) => {
     const on = b.dataset.lang === lang;
     b.classList.toggle('active', on);
     b.setAttribute('aria-pressed', String(on));
   });
-  updateHiddenBtn();
-  const pushLabel = $('#push-btn [data-label]');
-  if (pushLabel && pushLabel.dataset.state !== 'on') pushLabel.textContent = L('notifOn');
-  syncSendMode();
+  document.title = localize('Kanka — eşler arası sohbet');
+  localizeTree(document.documentElement);
+  if (state.me && state.me.name && state.peerName && $('#convo') && !$('#convo').hidden) {
+    renderMessages(state.peerName);
+  }
 }
 
 /* ---------- kalıcı ayar ---------- */
@@ -352,11 +1026,11 @@ function openChatMenu(friend) {
   avatarInto($('#chat-menu-art'), friend, profile);
   $('#chat-menu-name').textContent = profile.alias || friend;
   $('#chat-menu-sub').textContent = `${friend} · sohbet`;
-  $('#chat-fav').textContent = isFav(friend) ? L('unfavorite') : L('favorite');
-  $('#chat-hide').textContent = isHidden(friend) ? L('unhideChat') : L('hideChat');
+  $('#chat-fav').textContent = isFav(friend) ? '★ Favoriden çıkar' : '☆ Favoriye al';
+  $('#chat-hide').textContent = isHidden(friend) ? 'Gizliliği kaldır' : 'Sohbeti gizle';
   const delBtn = $('#chat-delete');
   if (delBtn) {
-    delBtn.textContent = L('deleteChat');
+    delBtn.textContent = 'Sohbeti sil';
     delBtn.dataset.confirm = '';
   }
   $('#chat-menu').hidden = false;
@@ -589,7 +1263,9 @@ function updateHiddenBtn() {
   if (!btn) return;
   const count = state.hidden.length;
   btn.hidden = count === 0;
-  btn.textContent = state.hiddenOpen ? L('lockedHidden', count) : L('hiddenChats', count);
+  btn.textContent = state.hiddenOpen
+    ? `🔓 Gizli sohbetleri kilitle (${count})`
+    : `🔒 Gizli sohbetler (${count})`;
 }
 function loadMsgs(friend) {
   if (!state.msgs[friend]) {
@@ -1414,7 +2090,7 @@ function notifyNative(friend, body) {
     if (isForeground()) return;
     const profile = friendProfile(friend);
     const title = (profile && profile.alias) || friend;
-    window.Android.notify(title, String(body || '').slice(0, 300));
+    window.Android.notify(title, localize(String(body || '').slice(0, 300)));
   } catch (error) { /* yok */ }
 }
 
@@ -2135,7 +2811,7 @@ async function findUser() {
 
   if (isFriend(name)) {
     box.innerHTML = `<div class="result-card"><div class="avatar">${initial(name)}</div>
-      <div class="grow"><strong>${profile.alias || name}</strong><small>zaten kişilerinde · ${sub}</small></div>
+      <div class="grow"><strong>${profile.alias || name}</strong><small>zaten kişilerinde · ${localize(sub)}</small></div>
       <button class="btn primary" id="result-open" type="button">Sohbet</button></div>`;
     avatarInto(box.querySelector('.avatar'), name, profile);
     $('#result-open').addEventListener('click', () => startChat(name));
@@ -2519,7 +3195,7 @@ function buildReplyCloud(m) {
 
   const replyText = document.createElement('div');
   replyText.className = 'cloud-reply';
-  replyText.textContent = m.pending ? `${m.body} · yükleniyor…` : m.body;
+  replyText.textContent = m.pending ? `${m.body} · ${localize('yükleniyor…')}` : m.body;
   content.append(replyText);
 
   cloud.append(shape, content);
@@ -2570,7 +3246,7 @@ function buildMsgRow(m, friend) {
     if (m.media) {
       renderMedia(el, m);
     } else {
-      el.textContent = m.pending ? `${m.body} · yükleniyor…` : m.body;
+      el.textContent = m.pending ? `${m.body} · ${localize('yükleniyor…')}` : m.body;
     }
     metaHost = el;
   }
@@ -2718,7 +3394,7 @@ function startEdit(friend, id) {
   const input = $('#msg-input');
   input.value = item.body;
   $('#edit-bar').hidden = false;
-  $('#send-label').textContent = L('save');
+  $('#send-label').textContent = 'Kaydet';
   syncSendMode();
   input.focus();
 }
@@ -2727,7 +3403,7 @@ function cancelEdit() {
   if (!state.editing) return;
   state.editing = null;
   $('#edit-bar').hidden = true;
-  $('#send-label').textContent = L('send');
+  $('#send-label').textContent = 'Gönder';
   $('#msg-input').value = '';
   syncSendMode();
 }
@@ -2737,7 +3413,7 @@ async function saveEdit(text) {
   if (!edit) return;
   state.editing = null;
   $('#edit-bar').hidden = true;
-  $('#send-label').textContent = L('send');
+  $('#send-label').textContent = 'Gönder';
   syncSendMode();
   const list = loadMsgs(edit.friend);
   const item = list.find((m) => m.id === edit.id && m.from === state.me.name);
@@ -2938,8 +3614,8 @@ function syncSendMode() {
   composer.classList.toggle('has-text', has);
   const btn = $('#send-btn');
   if (btn) {
-    btn.title = has ? L('send') : L('voice');
-    btn.setAttribute('aria-label', has ? L('send') : L('voice'));
+    btn.title = has ? 'Gönder' : 'Sesli mesaj';
+    btn.setAttribute('aria-label', has ? 'Gönder' : 'Sesli mesaj kaydet');
   }
 }
 
@@ -5337,6 +6013,7 @@ async function enablePush() {
 function initLogin() {
   const saved = loadProfile();
   const nameInput = $('#name-input');
+  watchLanguage();
 
   // Kayıt bir kez yapılır: ad varsa doğrudan uygulamaya gir.
   if (saved.name) {
@@ -5353,6 +6030,7 @@ function initLogin() {
 
   renderSwatches($('#login-swatches'));
   applyTheme(saved.theme || 'turkuaz');
+  if (saved.lang) applyLang(saved.lang);
 
   $('#regen').addEventListener('click', () => {
     nameInput.value = randomName();
@@ -5377,13 +6055,15 @@ function initLogin() {
 
 /* Sol bar: Sohbetler (kişiler) ve Tercihler görünümünü değiştir. */
 function showSideView(view) {
-  const prefs = view === 'prefs';
-  $('#chats-view').hidden = prefs;
-  $('#prefs-view').hidden = !prefs;
-  $('#rail-chats').classList.toggle('active', !prefs);
-  $('#rail-prefs').classList.toggle('active', prefs);
+  const views = { chats: $('#chats-view'), themes: $('#themes-view'), prefs: $('#prefs-view') };
+  const target = views[view] ? view : 'chats';
+  Object.keys(views).forEach((key) => { if (views[key]) views[key].hidden = key !== target; });
+  $('#rail-chats').classList.toggle('active', target === 'chats');
+  const railThemes = $('#rail-themes');
+  if (railThemes) railThemes.classList.toggle('active', target === 'themes');
+  $('#rail-prefs').classList.toggle('active', target === 'prefs');
   if (window.matchMedia('(max-width: 900px)').matches) $('#app').classList.add('list-open');
-  if (prefs) refreshNativeStatus();
+  if (target === 'prefs') refreshNativeStatus();
 }
 
 /* APK arka plan köprüsü: durumu ve bildirim servisini yokla (varsa). */
@@ -5441,7 +6121,8 @@ function bindAppEvents() {
   });
   $('#rail-chats').addEventListener('click', () => showSideView('chats'));
   $('#rail-prefs').addEventListener('click', () => showSideView('prefs'));
-  $('#side-settings').addEventListener('click', () => showSideView('prefs'));
+  $('#rail-themes').addEventListener('click', () => showSideView('themes'));
+  $('#rail-lang').addEventListener('click', () => showSideView('themes'));
   $$('.lang-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       applyLang(btn.dataset.lang);
@@ -5633,7 +6314,7 @@ function bindAppEvents() {
     if (btn.dataset.confirm !== '1') {
       // Yanlışlıkla silmemek için ikinci bir dokunuş iste.
       btn.dataset.confirm = '1';
-      btn.textContent = L('deleteChatConfirm');
+      btn.textContent = 'Emin misin? Sohbeti sil';
       return;
     }
     btn.dataset.confirm = '';

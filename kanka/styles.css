@@ -1778,16 +1778,35 @@ button {
 .hidden-btn:hover { border-color: var(--accent); background: var(--accent-soft); }
 .side-hint { margin: 0; text-align: center; font-size: 10.5px; color: var(--muted); }
 
-/* Temalar ve dil: sohbet listesinin altında, Ayarlar'ın önünde */
-.side-themes {
-  border-top: 1px solid var(--border);
-  padding: 10px 14px 12px;
+/* Temalar ve dil: sol bardaki ayrı Temalar bölümü */
+.themes-body {
+  padding: 6px 18px 18px;
   display: grid;
-  gap: 9px;
+  gap: 10px;
+  align-content: start;
 }
-.side-themes .side-sub { margin: 0 4px; }
-.side-themes .swatches { gap: 6px; }
-.side-themes .swatch { width: 26px; height: 26px; }
+.themes-body .field-label { margin: 8px 0 0; }
+.themes-body .swatches { gap: 10px; }
+.themes-body .swatch { width: 34px; height: 34px; }
+.lang-note { text-align: left; margin-top: 4px; }
+.rail-lang {
+  width: 46px;
+  padding: 5px 0;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, .18);
+  background: rgba(255, 255, 255, .09);
+  color: inherit;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.25;
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  cursor: pointer;
+}
+.rail-lang:hover { background: rgba(255, 255, 255, .18); }
+.rail-lang span:first-child { font-size: 15px; line-height: 1; }
 .lang-bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .lang-btn {
   border: 1px solid var(--border);
