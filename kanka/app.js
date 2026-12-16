@@ -3312,6 +3312,14 @@ function stopVoice(send) {
 
 /* --- anlık fotoğraf (uygulama içi kamera) --- */
 let photoCam = null;
+let photoFacing = 'environment';
+
+function photoStream(facing) {
+  return navigator.mediaDevices.getUserMedia({
+    video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 1280 } },
+    audio: false,
+  });
+}
 
 async function openPhotoCamera() {
   if (!state.peerName) {
@@ -3323,15 +3331,14 @@ async function openPhotoCamera() {
     return;
   }
   let stream;
+  photoFacing = 'environment';
   try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 1280 } },
-      audio: false,
-    });
+    stream = await photoStream(photoFacing);
   } catch (error) {
     toast('Kamera izni gerekli');
     return;
   }
+  if (photoCam) closePhotoCamera();
   photoCam = stream;
   $('#pcam-preview').srcObject = stream;
   $('#photo-cam').hidden = false;
@@ -3346,6 +3353,38 @@ function closePhotoCamera() {
   if (video) video.srcObject = null;
   const box = $('#photo-cam');
   if (box) box.hidden = true;
+}
+
+/* Ön/arka kamerayı değiştir; eski kamerayı kapatmadan yenisini açma. */
+async function flipPhotoCamera() {
+  if (!photoCam) return;
+  const next = photoFacing === 'environment' ? 'user' : 'environment';
+  const prev = photoFacing;
+  photoCam.getTracks().forEach((t) => t.stop());
+  photoCam = null;
+  let stream = null;
+  try {
+    stream = await photoStream(next);
+  } catch (error) {
+    stream = null;
+  }
+  if (!stream) {
+    try {
+      stream = await photoStream(prev);
+    } catch (error) {
+      closePhotoCamera();
+      return;
+    }
+    toast('Bu cihazda ikinci kamera yok');
+  } else {
+    photoFacing = next;
+  }
+  photoCam = stream;
+  const video = $('#pcam-preview');
+  if (video) {
+    video.srcObject = stream;
+    $('#photo-cam').hidden = false;
+  }
 }
 
 async function takePhotoShot() {
@@ -3382,6 +3421,15 @@ async function takePhotoShot() {
 }
 
 /* --- video kaydı --- */
+let videoFacing = 'user';
+
+function videoStream(facing) {
+  return navigator.mediaDevices.getUserMedia({
+    video: { facingMode: { ideal: facing }, width: { ideal: 640 }, height: { ideal: 480 } },
+    audio: true,
+  });
+}
+
 async function openVideoRecorder() {
   if (!state.peerName) {
     toast('Önce bir sohbet seç');
@@ -3391,14 +3439,17 @@ async function openVideoRecorder() {
     toast('Bu cihaz video kaydını desteklemiyor');
     return;
   }
+  if (videoRec) cancelVideoRecorder();
+  videoFacing = 'user';
   let stream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
-      audio: true,
-    });
+    stream = await videoStream(videoFacing);
   } catch (error) {
     toast('Kamera izni gerekli');
+    return;
+  }
+  if (videoRec) {
+    stream.getTracks().forEach((t) => t.stop());
     return;
   }
   videoRec = { stream, recorder: null, chunks: [], start: 0, cancelled: false };
@@ -3407,6 +3458,49 @@ async function openVideoRecorder() {
   $('#vrec-start').hidden = false;
   $('#vrec-stop').hidden = true;
   $('#video-rec').hidden = false;
+}
+
+/* Video kaydında ön/arka kamerayı değiştir; kayıt sırasında değiştirilmez. */
+async function flipVideoCamera() {
+  const live = videoRec;
+  if (!live) return;
+  if (live.recorder) {
+    toast('Kayıt sırasında kamera değişmez');
+    return;
+  }
+  const next = videoFacing === 'user' ? 'environment' : 'user';
+  const prev = videoFacing;
+  live.stream.getTracks().forEach((t) => t.stop());
+  let stream = null;
+  try {
+    stream = await videoStream(next);
+  } catch (error) {
+    stream = null;
+  }
+  if (!stream) {
+    try {
+      stream = await videoStream(prev);
+    } catch (error) {
+      cancelVideoRecorder();
+      return;
+    }
+    toast('Bu cihazda ikinci kamera yok');
+  } else {
+    videoFacing = next;
+  }
+  if (videoRec !== live) {
+    stream.getTracks().forEach((t) => t.stop());
+    return;
+  }
+  live.stream = stream;
+  const video = $('#rec-preview');
+  if (video) video.srcObject = stream;
+}
+
+/* Kamera açıkken uygulama arka plana geçince veya geri tuşuna basınca kamerayı kapat. */
+function releaseCameras() {
+  if (photoCam) closePhotoCamera();
+  if (videoRec) cancelVideoRecorder();
 }
 
 function startVideoRecording() {
@@ -5297,10 +5391,15 @@ function bindAppEvents() {
     }
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'visible') return;
+    if (document.visibilityState !== 'visible') {
+      releaseCameras();
+      return;
+    }
     if (state.peerName) markChatRead(state.peerName);
     checkWebUpdate();
   });
+  window.addEventListener('pagehide', releaseCameras);
+  window.addEventListener('beforeunload', releaseCameras);
   window.addEventListener('focus', () => {
     if (state.peerName) markChatRead(state.peerName);
     checkWebUpdate();
@@ -5362,6 +5461,8 @@ function bindAppEvents() {
   });
   $('#pcam-shot').addEventListener('click', takePhotoShot);
   $('#pcam-cancel').addEventListener('click', closePhotoCamera);
+  $('#pcam-flip').addEventListener('click', flipPhotoCamera);
+  $('#vrec-flip').addEventListener('click', flipVideoCamera);
   $('#cam-video').addEventListener('click', () => {
     closeCamMenu();
     openVideoRecorder();
@@ -5570,6 +5671,7 @@ window.onKankaBackground = () => {
   state.appBackground = true;
   setAway(true);
   clearFeedMedia();
+  releaseCameras();
 };
 
 /* ---------- başlangıç ---------- */
