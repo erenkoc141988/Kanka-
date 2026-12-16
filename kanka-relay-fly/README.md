@@ -1,1 +1,1 @@
-// Kanka eş ağı istemcisi — Fly taşıyıcı (kanka-relay.fly.dev) sürümü. Yerel kanka/dht.js ile birebir aynıdır.
+Kanka tasiyici Fly adresi: https://kanka-relay.fly.dev
