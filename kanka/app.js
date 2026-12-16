@@ -3310,6 +3310,77 @@ function stopVoice(send) {
   } catch (error) { /* yok */ }
 }
 
+/* --- anlık fotoğraf (uygulama içi kamera) --- */
+let photoCam = null;
+
+async function openPhotoCamera() {
+  if (!state.peerName) {
+    toast('Önce bir sohbet seç');
+    return;
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    toast('Bu cihaz kamerayı desteklemiyor');
+    return;
+  }
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 1280 } },
+      audio: false,
+    });
+  } catch (error) {
+    toast('Kamera izni gerekli');
+    return;
+  }
+  photoCam = stream;
+  $('#pcam-preview').srcObject = stream;
+  $('#photo-cam').hidden = false;
+}
+
+function closePhotoCamera() {
+  if (photoCam) {
+    photoCam.getTracks().forEach((t) => t.stop());
+    photoCam = null;
+  }
+  const video = $('#pcam-preview');
+  if (video) video.srcObject = null;
+  const box = $('#photo-cam');
+  if (box) box.hidden = true;
+}
+
+async function takePhotoShot() {
+  const video = $('#pcam-preview');
+  const friend = state.peerName;
+  if (!photoCam || !video || !friend) return;
+  const w = video.videoWidth || 0;
+  const h = video.videoHeight || 0;
+  if (!w || !h) {
+    toast('Kamera henüz hazır değil, biraz bekle');
+    return;
+  }
+  const scale = Math.min(1, 1280 / Math.max(w, h));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(w * scale));
+  canvas.height = Math.max(1, Math.round(h * scale));
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+  let quality = 0.75;
+  let data = canvas.toDataURL('image/jpeg', quality);
+  while (data.length > 520000 && quality > 0.4) {
+    quality -= 0.1;
+    data = canvas.toDataURL('image/jpeg', quality);
+  }
+  closePhotoCamera();
+  await sendMedia(friend, {
+    id: crypto.randomUUID(),
+    ts: Date.now(),
+    mime: 'image/jpeg',
+    dur: 0,
+    data,
+    meta: { kind: 'photo', mime: 'image/jpeg', dur: 0 },
+  }, '📷 Fotoğraf');
+}
+
 /* --- video kaydı --- */
 async function openVideoRecorder() {
   if (!state.peerName) {
@@ -5287,13 +5358,10 @@ function bindAppEvents() {
   });
   $('#cam-photo').addEventListener('click', () => {
     closeCamMenu();
-    $('#cam-photo-file').click();
+    openPhotoCamera();
   });
-  $('#cam-photo-file').addEventListener('change', (event) => {
-    const file = event.target.files && event.target.files[0];
-    event.target.value = '';
-    if (file) sendPhoto(file);
-  });
+  $('#pcam-shot').addEventListener('click', takePhotoShot);
+  $('#pcam-cancel').addEventListener('click', closePhotoCamera);
   $('#cam-video').addEventListener('click', () => {
     closeCamMenu();
     openVideoRecorder();

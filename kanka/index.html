@@ -273,7 +273,6 @@
           <button class="btn primary" id="rec-send" type="button">Gönder</button>
           <button class="btn ghost" id="rec-cancel" type="button">İptal</button>
         </div>
-        <input type="file" id="cam-photo-file" accept="image/*" capture="environment" hidden>
         <input type="file" id="attach-file" accept="image/*,video/*" multiple hidden>
       </section>
 
@@ -437,6 +436,17 @@
       <button class="btn ghost" id="vrec-cancel" type="button">İptal</button>
       <button class="btn primary" id="vrec-start" type="button">Kaydet</button>
       <button class="btn primary" id="vrec-stop" type="button" hidden>Gönder</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ fotoğraf çekme ============ -->
+<div class="call" id="photo-cam" hidden>
+  <div class="call-card rec-card">
+    <video id="pcam-preview" autoplay playsinline muted></video>
+    <div class="call-actions">
+      <button class="btn ghost" id="pcam-cancel" type="button">İptal</button>
+      <button class="btn primary" id="pcam-shot" type="button">Fotoğraf çek</button>
     </div>
   </div>
 </div>
