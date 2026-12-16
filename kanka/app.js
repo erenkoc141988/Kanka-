@@ -871,6 +871,9 @@ const state = {
   peer: null,
   online: {},
   lastSeen: {},
+  presence: {},
+  presenceAt: 0,
+  presenceSeenAt: {},
   friends: [],
   request: null,
   peerName: null,
@@ -915,6 +918,7 @@ function addFriend(name) {
   renderPeers();
   // Yeni kişinin çevrimiçi durumunu hemen öğren.
   heartbeat();
+  presenceSend([name], { hello: true });
   // Yeni kişinin anahtarını APK bildirim servisine de ver.
   friendJwk(name)
     .then((jwk) => (jwk ? pairKey(name, jwk) : null))
@@ -2134,12 +2138,17 @@ function isForeground() {
   return document.visibilityState === 'visible';
 }
 
+function clockText(ts) {
+  const d = new Date(ts);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
 function lastSeenLabel(friend) {
   const ts = Number(state.lastSeen[friend]) || 0;
   if (!ts) return 'çevrimdışı';
   const day = new Date(ts);
   const now = new Date();
-  const time = clock(ts);
+  const time = clockText(ts);
   if (day.toDateString() === now.toDateString()) return `son görülme ${time}`;
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
@@ -2173,8 +2182,104 @@ function applyPresence(data) {
   }
 }
 async function refreshPresence() { /* eş ağında sunucu çevrimiçilik tutmaz */ }
-async function heartbeat() { /* eş ağında sunucu çevrimiçilik tutmaz */ }
-function setAway(away) { /* eş ağında sunucu çevrimiçilik tutmaz */ }
+
+/* Çevrimiçilik eşten eşe: durum ve son görülme saati şifreli mesajla kişilere gider. */
+const PRESENCE_EVERY = 20000;
+const PRESENCE_STALE = 65000;
+
+function presenceSend(friends, extra = {}) {
+  if (!state.me || !state.me.name || !friends || !friends.length) return;
+  if (!isForeground()) return;
+  const mine = Number(state.lastSeen[state.me.name]) || Date.now();
+  state.online[state.me.name] = true;
+  state.lastSeen[state.me.name] = mine;
+  friends.forEach((friend) => {
+    if (!friend || friend === state.me.name) return;
+    relaySend(friend, { kind: 'presence', online: true, ts: mine, ...extra }, true).catch(() => {});
+  });
+}
+
+function presenceOffline() {
+  if (!state.me || !state.me.name) return;
+  const friends = state.friends.filter((f) => f && f !== state.me.name);
+  if (!friends.length) return;
+  const ts = Date.now();
+  state.online[state.me.name] = false;
+  state.lastSeen[state.me.name] = ts;
+  const item = { kind: 'presence', online: false, ts, from: state.me.name, id: crypto.randomUUID() };
+  friends.forEach((friend) => {
+    encryptPayload(friend, item)
+      .then((envelope) => { if (envelope) return sendTo(friend, envelope); })
+      .catch(() => {});
+  });
+}
+
+function presenceLeaveNow() {
+  if (!state.me || !state.me.name) return;
+  if (state.online[state.me.name] !== true) return;
+  presenceOffline();
+}
+
+let presenceTimer = null;
+function presenceTick() {
+  if (!state.me || !state.me.name) return;
+  if (!isForeground()) {
+    presenceLeaveNow();
+    return;
+  }
+  const now = Date.now();
+  if (state.online[state.me.name] !== true) {
+    state.online[state.me.name] = true;
+    state.lastSeen[state.me.name] = now;
+  }
+  let changed = false;
+  state.friends.forEach((friend) => {
+    if (!state.online[friend]) return;
+    const seen = Number(state.presenceSeenAt[friend]) || 0;
+    if (seen && now - seen > PRESENCE_STALE) {
+      state.online[friend] = false;
+      if (seen > (state.lastSeen[friend] || 0)) state.lastSeen[friend] = seen;
+      changed = true;
+    }
+  });
+  if (changed) {
+    renderPeers();
+    updatePeerSub();
+  }
+  const due = now - state.presenceAt >= PRESENCE_EVERY;
+  const missing = state.friends.some((friend) => !state.presenceSeenAt[friend] && friend !== state.me.name);
+  if ((due && state.friends.length) || missing) {
+    state.presenceAt = now;
+    presenceSend(state.friends);
+  }
+}
+
+function presenceStart() {
+  if (presenceTimer) return;
+  presenceTimer = setInterval(presenceTick, 4000);
+  presenceTick();
+}
+
+function presenceSet(friend, online, ts) {
+  if (!friend || friend === state.me.name) return;
+  const before = state.online[friend];
+  const at = Number(ts) || Date.now();
+  state.presenceSeenAt[friend] = at;
+  state.online[friend] = Boolean(online);
+  state.lastSeen[friend] = at;
+  if (before !== state.online[friend]) {
+    renderPeers();
+    updatePeerSub();
+  }
+  if (state.peerName === friend) renderChatHeader();
+}
+
+async function heartbeat() { presenceTick(); }
+function setAway(away) {
+  if (!state.me || !state.me.name) return;
+  if (away) presenceLeaveNow();
+  else presenceTick();
+}
 
 /* Gelen kutuyu boşalt: yalnız sahibi olduğum listeyi oku (sunucu yolu). */
 let pollBusy = false;
@@ -2302,6 +2407,7 @@ function renderChatHeader() {
   const sub = $('#peer-sub');
   sub.textContent = online ? 'çevrimiçi' : lastSeenLabel(friend);
   sub.classList.toggle('online', online);
+  sub.classList.toggle('offline', !online);
 }
 
 function updatePeerSub() {
@@ -2379,6 +2485,7 @@ async function startPeer() {
   peer.on('open', () => {
     setNet('çevrimiçi');
     heartbeat();
+    presenceSend(state.friends);
   });
 
   peer.on('error', (error) => {
@@ -2485,12 +2592,7 @@ function handleData(conn, data) {
     return;
   }
   const from = normalizeName(data.from || '');
-  if (from && from !== state.me.name) {
-    state.online[from] = true;
-    state.lastSeen[from] = Date.now();
-    renderPeers();
-    updatePeerSub();
-  }
+  if (from && from !== state.me.name) markOnline(from);
   applyIncoming(data);
 }
 
@@ -2507,10 +2609,14 @@ async function answerKeyAsk(conn) {
 }
 
 function markOnline(name) {
-  state.lastSeen[name] = Date.now();
+  if (!name || name === state.me.name) return;
+  const now = Date.now();
+  state.presenceSeenAt[name] = now;
+  state.lastSeen[name] = now;
   if (state.online[name] === true) return;
   state.online[name] = true;
   renderPeers();
+  updatePeerSub();
 }
 
 /* Gelen veriler (kuyruktan veya doğrudan) */
@@ -2526,6 +2632,11 @@ async function applyIncoming(data) {
   }
 
   switch (data.kind) {
+    case 'presence': {
+      presenceSet(from, data.online !== false, data.ts);
+      break;
+    }
+
     case 'msg': {
       markOnline(from);
       if (!isFriend(from) || !data.body) return;
@@ -2949,6 +3060,7 @@ function renderPeers() {
     strong.append(document.createTextNode(profile.alias || friend));
     const small = document.createElement('small');
     small.textContent = online ? 'çevrimiçi' : lastSeenLabel(friend);
+    small.className = online ? 'online' : 'offline';
     meta.append(strong, small);
 
     const dot = document.createElement('span');
@@ -6559,13 +6671,21 @@ function bindAppEvents() {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') {
       releaseCameras();
+      if (!(window.Android && window.Android.lifecycle)) presenceLeaveNow();
       return;
     }
+    if (!(window.Android && window.Android.lifecycle)) presenceTick();
     if (state.peerName) markChatRead(state.peerName);
     checkWebUpdate();
   });
-  window.addEventListener('pagehide', releaseCameras);
-  window.addEventListener('beforeunload', releaseCameras);
+  window.addEventListener('pagehide', () => {
+    presenceLeaveNow();
+    releaseCameras();
+  });
+  window.addEventListener('beforeunload', () => {
+    presenceLeaveNow();
+    releaseCameras();
+  });
   window.addEventListener('focus', () => {
     if (state.peerName) markChatRead(state.peerName);
     checkWebUpdate();
@@ -6846,7 +6966,7 @@ async function checkWebUpdate() {
 window.onKankaForeground = () => {
   state.appBackground = false;
   if (state.me && state.me.name) {
-    heartbeat().catch(() => {});
+    heartbeat();
     refreshPresence();
     pollRelay(false).catch(() => {});
     flushOutbox().catch(() => {});
@@ -6857,6 +6977,7 @@ window.onKankaForeground = () => {
 };
 window.onKankaBackground = () => {
   state.appBackground = true;
+  presenceLeaveNow();
   setAway(true);
   clearFeedMedia();
   releaseCameras();
@@ -6898,6 +7019,7 @@ function startApp() {
   }
 
   startRelay();
+  presenceStart();
   flushOutbox().catch(() => {});
   setInterval(() => { flushOutbox().catch(() => {}); }, 8000);
   initPush().catch(() => {});

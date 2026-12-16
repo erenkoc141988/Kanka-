@@ -644,6 +644,13 @@ button {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.peer-meta small.online {
+  color: #22c55e;
+  font-weight: 600;
+}
+.peer-meta small.offline {
+  color: #ef4444;
+}
 .scan {
   display: flex;
   align-items: center;
@@ -731,8 +738,11 @@ button {
   letter-spacing: .01em;
 }
 .who small.online {
-  color: var(--accent);
+  color: #22c55e;
   font-weight: 600;
+}
+.who small.offline {
+  color: #ef4444;
 }
 .top-actions { display: flex; gap: 8px; }
 
@@ -1346,7 +1356,7 @@ button {
   background: var(--border);
   flex: 0 0 auto;
 }
-.peer .dot.on { background: var(--accent); }
+.peer .dot.on { background: #22c55e; }
 .btn.round.accept { background: #1f9d55; border-color: transparent; }
 .btn.round.accept:hover { background: #178045; }
 
