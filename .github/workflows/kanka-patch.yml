@@ -1,0 +1,24 @@
+name: Kanka patch
+on:
+  push:
+    paths:
+      - '.github/workflows/kanka-patch.yml'
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Paketi indir ve ac
+        run: |
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797445678.0ee195938a780d9c/wEAN2GCFEz64/kanka-215.zip" -o /tmp/kanka.zip
+          unzip -o -q /tmp/kanka.zip -d kanka/
+          sha256sum kanka/styles.css kanka/index.html
+      - name: Commit
+        run: |
+          git config user.name "kanka-bot"
+          git config user.email "kanka-bot@users.noreply.github.com"
+          git add kanka/styles.css kanka/index.html
+          git commit -m "Welcome intro on mobile with title on top" || true
+          git push
