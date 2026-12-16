@@ -947,6 +947,8 @@ function addFriend(name) {
   friendJwk(name)
     .then((jwk) => (jwk ? pairKey(name, jwk) : null))
     .catch(() => {});
+  // Bekleyen paylaşım linki varsa artık sohbete ekle.
+  setTimeout(() => consumePendingFeed(name), 0);
   return true;
 }
 
@@ -3233,12 +3235,13 @@ function openFeedFromLink(raw) {
 }
 
 /* Bekleyen paylaşım iletisini oturum/sohbet hazır olunca işle. */
-function consumePendingFeed() {
+function consumePendingFeed(friend) {
   if (!state.me || !state.me.name) return;
   try {
     const shared = sessionStorage.getItem('kanka.pendingFeed');
     if (!shared) return;
     if (!state.peerName && !state.friends.length) return;
+    if (friend && !state.peerName && isFriend(friend)) startChat(friend);
     sessionStorage.removeItem('kanka.pendingFeed');
     openFeedFromLink(shared);
   } catch (error) { /* yok */ }
