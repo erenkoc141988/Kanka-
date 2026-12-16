@@ -737,9 +737,11 @@ async function pairKey(friend, jwk) {
 /* APK içindeki bildirim servisine arkadaş anahtarını verir. Tarayıcıda sessizce geçer. */
 async function pushNativeKey(friend, key) {
   try {
-    if (!window.Android || !window.Android.saveKey) return;
+    if (!window.Android) return;
     const raw = await crypto.subtle.exportKey('raw', key);
-    window.Android.saveKey(friend, b64(raw));
+    const value = b64(raw);
+    if (window.Android.setKey) window.Android.setKey(friend, value);
+    else if (window.Android.saveKey) window.Android.saveKey(friend, value);
   } catch (error) { /* APK yok ya da dışa aktarılamadı */ }
 }
 
@@ -1065,10 +1067,34 @@ async function relaySend(friend, payload, silent, fresh = false) {
   };
   const envelope = await encryptPayload(friend, item, fresh);
   if (!envelope) return false;
+  let ok = false;
   try {
-    return Boolean(await postBox(friend, item.id, JSON.stringify(envelope)));
+    ok = Boolean(await postBox(friend, item.id, JSON.stringify(envelope)));
   } catch (error) {
-    return false; // taşıyıcı yoksa: mesaj doğrudan bağlantıyla gider
+    ok = false; // taşıyıcı yoksa: mesaj doğrudan bağlantıyla gider
+  }
+  if (ok && !silent) pushWake(friend, envelope).catch(() => {});
+  return ok;
+}
+
+/* Alıcının telefonunu uyandır (FCM): önizleme şifreli zarf olarak gider.
+   İçeriği Google göremez; cihaz arkadaş anahtarıyla açar. */
+async function pushWake(friend, envelope) {
+  try {
+    const base = (window.KankaDht && window.KankaDht.cfg) ? window.KankaDht.cfg().relay : '';
+    if (!base) return false;
+    let env = '';
+    try {
+      env = JSON.stringify({ v: envelope.v, from: envelope.from, pub: envelope.pub, iv: envelope.iv, ct: envelope.ct });
+      if (env.length > 3500) env = '';
+    } catch (error) { env = ''; }
+    const res = await DHT.fetchTimeout(base + '/push/send', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ to: friend, from: state.me.name, envelope: env }),
+    }, 6000);
+    return res.ok;
+  } catch (error) {
+    return false;
   }
 }
 
@@ -4676,14 +4702,18 @@ function refreshNativeStatus() {
     const raw = window.Android.status ? window.Android.status() : null;
     if (!raw) return;
     const data = JSON.parse(raw);
-    box.textContent = 'Arka plan: ' + (data.service ? 'servis açık' : 'servis KAPALI');
+    if (data.push) box.textContent = 'Arka plan: bildirimler açık (FCM)';
+    else if (!data.permission) box.textContent = 'Arka plan: bildirim izni verilmedi';
+    else box.textContent = 'Arka plan: bildirim kaydı bekleniyor';
     box.hidden = false;
   } catch (error) { /* yok */ }
 }
 function startNativeWatch() {
-  if (window.Android && window.Android.startWatch) {
-    try { window.Android.startWatch(); } catch (error) { /* yok */ }
-  }
+  if (!window.Android || !state.me || !state.me.name) return;
+  try {
+    if (window.Android.watch) window.Android.watch(state.me.name);
+    else if (window.Android.startWatch) window.Android.startWatch(state.me.name);
+  } catch (error) { /* yok */ }
 }
 
 /* Paylaş: APK'da Android paylaşım menüsü, web'de tarayıcı menüsü, yoksa bağlantıyı kopyala. */
@@ -5137,6 +5167,16 @@ function startApp() {
   loadLists();
   loadFriends();
   renderPeers();
+
+  // Arkadaş şifre anahtarlarını APK bildirim servisine hazırla (şifre cihazda çözülür).
+  setTimeout(() => {
+    [...state.friends].forEach((friend) => {
+      friendJwk(friend, false)
+        .then((jwk) => (jwk ? pairKey(friend, jwk) : null))
+        .then((key) => { if (key) pushNativeKey(friend, key); })
+        .catch(() => {});
+    });
+  }, 800);
 
   if (window.matchMedia('(max-width: 900px)').matches) {
     $('#app').classList.add('list-open');
