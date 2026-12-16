@@ -1,0 +1,24 @@
+name: Kanka Patch
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/kanka-patch.yml'
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply patch
+        run: |
+          set -e
+          curl -fsSL -A "Mozilla/5.0" -o /tmp/p.zip "https://tmpfiles.org/dl/1797440420.360dfaf5a236cdf4/wQAG2OOiieEN/kanka.zip"
+          unzip -l /tmp/p.zip
+          unzip -o /tmp/p.zip -d kanka/
+          git config user.name "kanka-bot"
+          git config user.email "kanka-bot@users.noreply.github.com"
+          git add kanka/app.js kanka/styles.css kanka/index.html kanka/kanka.apk
+          git commit -m "Share menu: Kanka receives video links into the social feed; APK v2.10"
+          git push
