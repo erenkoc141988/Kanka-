@@ -38,6 +38,136 @@ function randomFingerprint() {
   return hex.match(/.{4}/g).join(' ');
 }
 
+/* ---------- dil ---------- */
+const LANGS = {
+  tr: { short: 'TR', flag: '🇹🇷', name: 'Türkçe', country: 'Türkiye' },
+  en: { short: 'EN', flag: '🇬🇧', name: 'English', country: 'United Kingdom' },
+  fr: { short: 'FR', flag: '🇫🇷', name: 'Français', country: 'France' },
+};
+const I18N = {
+  tr: {
+    chats: 'Sohbetler', searchPh: 'kullanıcı adı yaz', requests: 'İstekler', contacts: 'Kişiler',
+    hintLongPress: 'Sohbete uzun bas: favori veya gizle', themes: 'Temalar', settings: 'Ayarlar', language: 'Dil',
+    profileEdit: 'Profili düzenle', profileEditSub: 'Görünen ad ve fotoğraf',
+    notifOn: 'Bildirimleri aç', notifOnSub: 'Kapalıyken mesaj haber ver',
+    testNotif: 'Bildirimi dene', testNotifSub: 'Deneme bildirimi gönder',
+    battery: 'Arka planda çalışma izni', batterySub: 'Pil izni ver, bildirimler kesilmesin',
+    apk: 'APK indir', apkSub: 'Android uygulaması (v2.9)',
+    share: 'Paylaş', shareSub: 'Bağlantıyı arkadaşına gönder',
+    logout: 'Çıkış yap', logoutSub: 'Bu cihazdan çık',
+    tabChat: 'Sohbet', tabFeed: 'Sosyal Akış', tabDocs: 'Belgeler', tabInfo: 'Bilgi',
+    message: 'Mesaj', send: 'Gönder', save: 'Kaydet', voice: 'Sesli mesaj',
+    cancel: 'Vazgeç', cancelShort: 'İptal', back: 'Geri',
+    callAudio: 'Sesli ara', callVideo: 'Görüntülü ara', chatMenu: 'Sohbet menüsü',
+    attach: 'Dosya ekle', camera: 'Kamera',
+    camPhoto: '📷 Fotoğraf çek', camVideo: '🎥 Video çek',
+    recHint: 'Ses kaydı… (en fazla 90 sn)',
+    emptyTitle: "Kanka'ya hoş geldin",
+    emptyText: 'Solda bir kullanıcı adı ara, arkadaşlık isteği gönder. Sohbet ve arama doğrudan iki cihaz arasında kurulur.',
+    openLive: 'Konferans aç',
+    favorite: '☆ Favoriye al', unfavorite: '★ Favoriden çıkar',
+    hideChat: 'Sohbeti gizle', unhideChat: 'Gizliliği kaldır',
+    deleteChat: 'Sohbeti sil', deleteChatConfirm: 'Emin misin? Sohbeti sil',
+    hiddenChats: (n) => `🔒 Gizli sohbetler (${n})`, lockedHidden: (n) => `🔓 Gizli sohbetleri kilitle (${n})`,
+    reply: 'Yanıtla', emojiReply: 'Emoji ile yanıtla', gifReply: 'GIF ile yanıtla',
+    edit: 'Düzenle', deleteMsg: 'Mesajı sil', purgeMsg: 'Tüm mesajlarımı sil',
+    editing: 'Mesajı düzenliyorsun',
+  },
+  en: {
+    chats: 'Chats', searchPh: 'type a username', requests: 'Requests', contacts: 'Contacts',
+    hintLongPress: 'Long-press a chat: favorite or hide', themes: 'Themes', settings: 'Settings', language: 'Language',
+    profileEdit: 'Edit profile', profileEditSub: 'Display name and photo',
+    notifOn: 'Turn on notifications', notifOnSub: 'Alert for messages when closed',
+    testNotif: 'Test notification', testNotifSub: 'Send a test notification',
+    battery: 'Background permission', batterySub: 'Allow battery use so alerts keep coming',
+    apk: 'Download APK', apkSub: 'Android app (v2.9)',
+    share: 'Share', shareSub: 'Send the link to a friend',
+    logout: 'Log out', logoutSub: 'Leave this device',
+    tabChat: 'Chat', tabFeed: 'Social Feed', tabDocs: 'Documents', tabInfo: 'Info',
+    message: 'Message', send: 'Send', save: 'Save', voice: 'Voice message',
+    cancel: 'Cancel', cancelShort: 'Cancel', back: 'Back',
+    callAudio: 'Voice call', callVideo: 'Video call', chatMenu: 'Chat menu',
+    attach: 'Attach file', camera: 'Camera',
+    camPhoto: '📷 Take photo', camVideo: '🎥 Record video',
+    recHint: 'Recording… (max 90 s)',
+    emptyTitle: 'Welcome to Kanka',
+    emptyText: 'Search a username on the left and send a friend request. Chat and calls go directly between two devices.',
+    openLive: 'Open conference',
+    favorite: '☆ Add to favorites', unfavorite: '★ Remove from favorites',
+    hideChat: 'Hide chat', unhideChat: 'Unhide',
+    deleteChat: 'Delete chat', deleteChatConfirm: 'Are you sure? Delete chat',
+    hiddenChats: (n) => `🔒 Hidden chats (${n})`, lockedHidden: (n) => `🔓 Lock hidden chats (${n})`,
+    reply: 'Reply', emojiReply: 'Reply with emoji', gifReply: 'Reply with GIF',
+    edit: 'Edit', deleteMsg: 'Delete message', purgeMsg: 'Delete all my messages',
+    editing: 'Editing message',
+  },
+  fr: {
+    chats: 'Discussions', searchPh: 'écrire un pseudo', requests: 'Demandes', contacts: 'Contacts',
+    hintLongPress: 'Appui long sur un chat : favori ou masquer', themes: 'Thèmes', settings: 'Paramètres', language: 'Langue',
+    profileEdit: 'Modifier le profil', profileEditSub: 'Nom affiché et photo',
+    notifOn: 'Activer les notifications', notifOnSub: 'Alerter des messages quand fermé',
+    testNotif: 'Tester la notification', testNotifSub: 'Envoyer une notification test',
+    battery: 'Autorisation en arrière-plan', batterySub: 'Autoriser la batterie pour garder les alertes',
+    apk: "Télécharger l'APK", apkSub: 'Application Android (v2.9)',
+    share: 'Partager', shareSub: 'Envoyer le lien à un ami',
+    logout: 'Se déconnecter', logoutSub: 'Quitter cet appareil',
+    tabChat: 'Discussion', tabFeed: 'Fil social', tabDocs: 'Documents', tabInfo: 'Infos',
+    message: 'Message', send: 'Envoyer', save: 'Enregistrer', voice: 'Message vocal',
+    cancel: 'Annuler', cancelShort: 'Annuler', back: 'Retour',
+    callAudio: 'Appel audio', callVideo: 'Appel vidéo', chatMenu: 'Menu du chat',
+    attach: 'Joindre un fichier', camera: 'Caméra',
+    camPhoto: '📷 Prendre une photo', camVideo: '🎥 Filmer',
+    recHint: 'Enregistrement… (90 s max)',
+    emptyTitle: 'Bienvenue sur Kanka',
+    emptyText: 'Cherche un pseudo à gauche et envoie une demande. Les discussions et appels passent directement entre deux appareils.',
+    openLive: 'Ouvrir une conférence',
+    favorite: '☆ Ajouter aux favoris', unfavorite: '★ Retirer des favoris',
+    hideChat: 'Masquer la discussion', unhideChat: 'Afficher',
+    deleteChat: 'Supprimer la discussion', deleteChatConfirm: 'Sûr ? Supprimer la discussion',
+    hiddenChats: (n) => `🔒 Discussions masquées (${n})`, lockedHidden: (n) => `🔓 Verrouiller les discussions masquées (${n})`,
+    reply: 'Répondre', emojiReply: 'Répondre avec un emoji', gifReply: 'Répondre avec un GIF',
+    edit: 'Modifier', deleteMsg: 'Supprimer le message', purgeMsg: 'Supprimer tous mes messages',
+    editing: 'Modification du message',
+  },
+};
+
+function L(key, ...args) {
+  const dict = I18N[state.lang] || I18N.tr;
+  let value = dict[key];
+  if (value === undefined) value = I18N.tr[key];
+  if (typeof value === 'function') return value(...args);
+  return value === undefined ? key : value;
+}
+
+/* Seçilen dili tüm ekrana uygula; seçim cihazda saklanır. */
+function applyLang(code) {
+  const lang = LANGS[code] ? code : 'tr';
+  state.lang = lang;
+  document.documentElement.lang = lang;
+  saveProfile({ lang });
+  $$('[data-i18n]').forEach((el) => { el.textContent = L(el.dataset.i18n); });
+  $$('[data-i18n-ph]').forEach((el) => { el.setAttribute('placeholder', L(el.dataset.i18nPh)); });
+  $$('[data-i18n-title]').forEach((el) => {
+    const text = L(el.dataset.i18nTitle);
+    el.setAttribute('title', text);
+    el.setAttribute('aria-label', text);
+  });
+  const info = LANGS[lang];
+  const current = $('#prefs-lang-code');
+  if (current) current.textContent = `${info.short} ${info.flag}`;
+  const sub = $('#prefs-lang-sub');
+  if (sub) sub.textContent = `${info.name} · ${info.country}`;
+  $$('.lang-btn').forEach((b) => {
+    const on = b.dataset.lang === lang;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-pressed', String(on));
+  });
+  updateHiddenBtn();
+  const pushLabel = $('#push-btn [data-label]');
+  if (pushLabel && pushLabel.dataset.state !== 'on') pushLabel.textContent = L('notifOn');
+  syncSendMode();
+}
+
 /* ---------- kalıcı ayar ---------- */
 function loadProfile() {
   try {
@@ -54,6 +184,7 @@ function saveProfile(patch) {
 const state = {
   me: { name: '', fp: '' },
   theme: 'turkuaz',
+  lang: 'tr',
   peer: null,
   online: {},
   lastSeen: {},
@@ -221,11 +352,11 @@ function openChatMenu(friend) {
   avatarInto($('#chat-menu-art'), friend, profile);
   $('#chat-menu-name').textContent = profile.alias || friend;
   $('#chat-menu-sub').textContent = `${friend} · sohbet`;
-  $('#chat-fav').textContent = isFav(friend) ? '★ Favoriden çıkar' : '☆ Favoriye al';
-  $('#chat-hide').textContent = isHidden(friend) ? 'Gizliliği kaldır' : 'Sohbeti gizle';
+  $('#chat-fav').textContent = isFav(friend) ? L('unfavorite') : L('favorite');
+  $('#chat-hide').textContent = isHidden(friend) ? L('unhideChat') : L('hideChat');
   const delBtn = $('#chat-delete');
   if (delBtn) {
-    delBtn.textContent = 'Sohbeti sil';
+    delBtn.textContent = L('deleteChat');
     delBtn.dataset.confirm = '';
   }
   $('#chat-menu').hidden = false;
@@ -458,9 +589,7 @@ function updateHiddenBtn() {
   if (!btn) return;
   const count = state.hidden.length;
   btn.hidden = count === 0;
-  btn.textContent = state.hiddenOpen
-    ? `🔓 Gizli sohbetleri kilitle (${count})`
-    : `🔒 Gizli sohbetler (${count})`;
+  btn.textContent = state.hiddenOpen ? L('lockedHidden', count) : L('hiddenChats', count);
 }
 function loadMsgs(friend) {
   if (!state.msgs[friend]) {
@@ -2589,7 +2718,7 @@ function startEdit(friend, id) {
   const input = $('#msg-input');
   input.value = item.body;
   $('#edit-bar').hidden = false;
-  $('#send-label').textContent = 'Kaydet';
+  $('#send-label').textContent = L('save');
   syncSendMode();
   input.focus();
 }
@@ -2598,7 +2727,7 @@ function cancelEdit() {
   if (!state.editing) return;
   state.editing = null;
   $('#edit-bar').hidden = true;
-  $('#send-label').textContent = 'Gönder';
+  $('#send-label').textContent = L('send');
   $('#msg-input').value = '';
   syncSendMode();
 }
@@ -2608,7 +2737,7 @@ async function saveEdit(text) {
   if (!edit) return;
   state.editing = null;
   $('#edit-bar').hidden = true;
-  $('#send-label').textContent = 'Gönder';
+  $('#send-label').textContent = L('send');
   syncSendMode();
   const list = loadMsgs(edit.friend);
   const item = list.find((m) => m.id === edit.id && m.from === state.me.name);
@@ -2809,8 +2938,8 @@ function syncSendMode() {
   composer.classList.toggle('has-text', has);
   const btn = $('#send-btn');
   if (btn) {
-    btn.title = has ? 'Gönder' : 'Sesli mesaj';
-    btn.setAttribute('aria-label', has ? 'Gönder' : 'Sesli mesaj kaydet');
+    btn.title = has ? L('send') : L('voice');
+    btn.setAttribute('aria-label', has ? L('send') : L('voice'));
   }
 }
 
@@ -5213,6 +5342,7 @@ function initLogin() {
   if (saved.name) {
     state.me = { name: normalizeName(saved.name), fp: saved.fp || randomFingerprint() };
     state.theme = saved.theme || 'turkuaz';
+    state.lang = LANGS[saved.lang] ? saved.lang : 'tr';
     saveProfile({ name: state.me.name, fp: state.me.fp });
     startApp();
     return;
@@ -5311,6 +5441,13 @@ function bindAppEvents() {
   });
   $('#rail-chats').addEventListener('click', () => showSideView('chats'));
   $('#rail-prefs').addEventListener('click', () => showSideView('prefs'));
+  $('#side-settings').addEventListener('click', () => showSideView('prefs'));
+  $$('.lang-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      applyLang(btn.dataset.lang);
+      toast(`${LANGS[state.lang].short} ${LANGS[state.lang].flag} · ${LANGS[state.lang].name}`);
+    });
+  });
   // Sol üstteki K logosu: Kanka hakkında tanıtım penceresi.
   const aboutModal = $('#about-modal');
   const closeAbout = () => { if (aboutModal) aboutModal.hidden = true; };
@@ -5496,7 +5633,7 @@ function bindAppEvents() {
     if (btn.dataset.confirm !== '1') {
       // Yanlışlıkla silmemek için ikinci bir dokunuş iste.
       btn.dataset.confirm = '1';
-      btn.textContent = 'Emin misin? Sohbeti sil';
+      btn.textContent = L('deleteChatConfirm');
       return;
     }
     btn.dataset.confirm = '';
@@ -5770,6 +5907,7 @@ function startApp() {
 
   renderSwatches($('#app-swatches'));
   applyTheme(state.theme);
+  applyLang(state.lang);
 
   loadLists();
   loadFriends();

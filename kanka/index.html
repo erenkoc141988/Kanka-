@@ -114,23 +114,22 @@
     <button class="rail-btn" id="open-live" title="Konferans" aria-label="Konferans">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 9a5 5 0 0 1 0 6M4.5 6a9 9 0 0 1 0 12M16.5 9a5 5 0 0 0 0 6M19.5 6a9 9 0 0 0 0 12"/><circle cx="12" cy="12" r="2"/></svg>
     </button>
-    <button class="rail-btn" id="rail-prefs" title="Tercihler" aria-label="Tercihler">
+    <button class="rail-btn" id="rail-prefs" title="Ayarlar" aria-label="Ayarlar" data-i18n-title="settings">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
     </button>
     <div class="rail-spacer"></div>
-    <div class="swatches vertical" id="app-swatches"></div>
     <div class="rail-user" id="rail-user" title="Profil">?</div>
   </nav>
 
   <aside class="sidebar" id="sidebar">
     <div class="side-view" id="chats-view">
       <header class="side-head">
-        <h2>Sohbetler</h2>
+        <h2 data-i18n="chats">Sohbetler</h2>
         <span class="pill" id="net-state">bağlanıyor</span>
       </header>
 
       <div class="search-box">
-        <input id="search-input" type="text" placeholder="kullanıcı adı yaz" spellcheck="false" maxlength="24">
+        <input id="search-input" type="text" placeholder="kullanıcı adı yaz" data-i18n-ph="searchPh" spellcheck="false" maxlength="24">
         <button class="btn ghost icon" id="search-btn" aria-label="Bul" title="Bul">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m16 16 4.5 4.5"/></svg>
         </button>
@@ -138,21 +137,31 @@
       <div class="search-result" id="search-result" hidden></div>
 
       <div id="requests-block" hidden>
-        <h3 class="side-sub">İstekler</h3>
+        <h3 class="side-sub" data-i18n="requests">İstekler</h3>
         <ul class="peer-list" id="requests"></ul>
       </div>
 
-      <h3 class="side-sub">Kişiler</h3>
+      <h3 class="side-sub" data-i18n="contacts">Kişiler</h3>
       <ul class="peer-list" id="peers"></ul>
       <div class="side-tools">
         <button class="hidden-btn" id="hidden-btn" type="button" hidden>Gizli sohbetler</button>
-        <p class="side-hint">Sohbete uzun bas: favori veya gizle</p>
+        <p class="side-hint" data-i18n="hintLongPress">Sohbete uzun bas: favori veya gizle</p>
+      </div>
+      <div class="side-themes">
+        <h3 class="side-sub" data-i18n="themes">Temalar</h3>
+        <div class="swatches" id="app-swatches"></div>
+        <div class="lang-bar" id="lang-bar" role="group" aria-label="Dil">
+          <button class="lang-btn" type="button" data-lang="tr">TR 🇹🇷</button>
+          <button class="lang-btn" type="button" data-lang="en">EN 🇬🇧</button>
+          <button class="lang-btn" type="button" data-lang="fr">FR 🇫🇷</button>
+        </div>
+        <button class="btn ghost wide side-settings-btn" id="side-settings" type="button" data-i18n="settings">Ayarlar</button>
       </div>
     </div>
 
     <div class="side-view" id="prefs-view" hidden>
       <header class="side-head">
-        <h2>Tercihler</h2>
+        <h2 data-i18n="settings">Ayarlar</h2>
       </header>
 
       <div class="prefs-body">
@@ -164,40 +173,46 @@
           </div>
         </div>
 
+        <div class="prefs-item prefs-lang" id="prefs-lang">
+          <span class="prefs-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 4 5.3 4 8.5s-1.4 6.1-4 8.5c-2.6-2.4-4-5.3-4-8.5s1.4-6.1 4-8.5z"/></svg></span>
+          <span class="prefs-text"><strong data-i18n="language">Dil</strong><small id="prefs-lang-sub">Türkçe · Türkiye</small></span>
+          <span class="lang-current" id="prefs-lang-code">TR 🇹🇷</span>
+        </div>
+
         <button class="prefs-item" id="profile-open" type="button">
           <span class="prefs-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3z"/><path d="m13.5 7.5 3 3"/></svg></span>
-          <span class="prefs-text"><strong>Profili düzenle</strong><small>Görünen ad ve fotoğraf</small></span>
+          <span class="prefs-text"><strong data-i18n="profileEdit">Profili düzenle</strong><small data-i18n="profileEditSub">Görünen ad ve fotoğraf</small></span>
         </button>
 
         <button class="prefs-item" id="push-btn" type="button">
           <span class="prefs-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 5 2 6 2 6H4s2-1 2-6z"/><path d="M10 19a2 2 0 0 0 4 0"/></svg></span>
-          <span class="prefs-text"><strong data-label>Bildirimleri aç</strong><small>Kapalıyken mesaj haber ver</small></span>
+          <span class="prefs-text"><strong data-label>Bildirimleri aç</strong><small data-i18n="notifOnSub">Kapalıyken mesaj haber ver</small></span>
         </button>
 
         <button class="prefs-item" id="test-notify-btn" type="button" hidden>
           <span class="prefs-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h4l2-5 4 10 2-5h4"/></svg></span>
-          <span class="prefs-text"><strong>Bildirimi dene</strong><small>Deneme bildirimi gönder</small></span>
+          <span class="prefs-text"><strong data-i18n="testNotif">Bildirimi dene</strong><small data-i18n="testNotifSub">Deneme bildirimi gönder</small></span>
         </button>
 
         <button class="prefs-item" id="battery-btn" type="button" hidden>
           <span class="prefs-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8" width="16" height="8" rx="2"/><path d="M21 11v2M7 12h7"/></svg></span>
-          <span class="prefs-text"><strong>Arka planda çalışma izni</strong><small>Pil izni ver, bildirimler kesilmesin</small></span>
+          <span class="prefs-text"><strong data-i18n="battery">Arka planda çalışma izni</strong><small data-i18n="batterySub">Pil izni ver, bildirimler kesilmesin</small></span>
         </button>
         <small class="bg-state" id="bg-state" hidden></small>
 
         <a class="prefs-item apk-link" href="kanka.apk" download="kanka.apk">
           <span class="prefs-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 11 12 15.5 16.5 11M5 20h14"/></svg></span>
-          <span class="prefs-text"><strong>APK indir</strong><small>Android uygulaması (v2.9)</small></span>
+          <span class="prefs-text"><strong data-i18n="apk">APK indir</strong><small data-i18n="apkSub">Android uygulaması (v2.9)</small></span>
         </a>
 
         <button class="prefs-item" id="share-btn" type="button">
           <span class="prefs-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.5"/><circle cx="17" cy="6" r="2.5"/><circle cx="17" cy="18" r="2.5"/><path d="m8.2 10.8 6.6-3.6M8.2 13.2l6.6 3.6"/></svg></span>
-          <span class="prefs-text"><strong>Paylaş</strong><small>Bağlantıyı arkadaşına gönder</small></span>
+          <span class="prefs-text"><strong data-i18n="share">Paylaş</strong><small data-i18n="shareSub">Bağlantıyı arkadaşına gönder</small></span>
         </button>
 
         <button class="prefs-item danger" id="logout-btn" type="button">
           <span class="prefs-ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9"/></svg></span>
-          <span class="prefs-text"><strong>Çıkış yap</strong><small>Bu cihazdan çık</small></span>
+          <span class="prefs-text"><strong data-i18n="logout">Çıkış yap</strong><small data-i18n="logoutSub">Bu cihazdan çık</small></span>
         </button>
       </div>
     </div>
@@ -206,14 +221,14 @@
   <main class="stage" id="stage">
     <div class="empty" id="empty">
       <div class="empty-art">K</div>
-      <h2>Kanka'ya hoş geldin</h2>
-      <p>Solda bir kullanıcı adı ara, arkadaşlık isteği gönder. Sohbet ve arama doğrudan iki cihaz arasında kurulur.</p>
-      <button class="btn ghost" id="open-live-empty" type="button">Konferans aç</button>
+      <h2 data-i18n="emptyTitle">Kanka'ya hoş geldin</h2>
+      <p data-i18n="emptyText">Solda bir kullanıcı adı ara, arkadaşlık isteği gönder. Sohbet ve arama doğrudan iki cihaz arasında kurulur.</p>
+      <button class="btn ghost" id="open-live-empty" type="button" data-i18n="openLive">Konferans aç</button>
     </div>
 
     <div class="convo" id="convo" hidden>
       <header class="topbar">
-        <button class="btn ghost icon" id="back" title="Geri" aria-label="Geri">
+        <button class="btn ghost icon" id="back" title="Geri" aria-label="Geri" data-i18n-title="back">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6l-6 6 6 6"/></svg>
         </button>
         <div class="who">
@@ -221,60 +236,60 @@
           <small id="peer-sub">doğrudan bağlantı</small>
         </div>
         <div class="top-actions">
-          <button class="btn ghost icon" id="call-audio" title="Sesli ara" aria-label="Sesli ara">
+          <button class="btn ghost icon" id="call-audio" title="Sesli ara" aria-label="Sesli ara" data-i18n-title="callAudio">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.4 3.5h3.1l1.4 4-2 1.4a12.2 12.2 0 0 0 5.7 5.7l1.4-2 4 1.4v3.1c0 1-.8 1.8-1.8 1.8A16.6 16.6 0 0 1 4.6 5.3c0-1 .8-1.8 1.8-1.8Z"/></svg>
           </button>
-          <button class="btn ghost icon" id="call-video" title="Görüntülü ara" aria-label="Görüntülü ara">
+          <button class="btn ghost icon" id="call-video" title="Görüntülü ara" aria-label="Görüntülü ara" data-i18n-title="callVideo">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6.5" width="12" height="11" rx="2.5"/><path d="m14.5 12 6.5-3.8v7.6z"/></svg>
           </button>
-          <button class="btn ghost icon" id="chat-menu-btn" title="Sohbet menüsü" aria-label="Sohbet menüsü">
+          <button class="btn ghost icon" id="chat-menu-btn" title="Sohbet menüsü" aria-label="Sohbet menüsü" data-i18n-title="chatMenu">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5.5" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="18.5" r="1.6" fill="currentColor" stroke="none"/></svg>
           </button>
         </div>
       </header>
 
       <nav class="tabs" role="tablist">
-        <button class="tab active" data-panel="chat" role="tab">Sohbet</button>
-        <button class="tab" data-panel="feed" role="tab">Sosyal Akış</button>
-        <button class="tab" data-panel="docs" role="tab">Belgeler</button>
-        <button class="tab" data-panel="perms" role="tab">Bilgi</button>
+        <button class="tab active" data-panel="chat" role="tab" data-i18n="tabChat">Sohbet</button>
+        <button class="tab" data-panel="feed" role="tab" data-i18n="tabFeed">Sosyal Akış</button>
+        <button class="tab" data-panel="docs" role="tab" data-i18n="tabDocs">Belgeler</button>
+        <button class="tab" data-panel="perms" role="tab" data-i18n="tabInfo">Bilgi</button>
       </nav>
 
       <section class="panel active" data-panel="chat">
         <div class="messages" id="messages"></div>
         <div class="edit-bar" id="edit-bar" hidden>
-          <span>Mesajı düzenliyorsun</span>
-          <button class="btn ghost" id="edit-cancel" type="button">Vazgeç</button>
+          <span data-i18n="editing">Mesajı düzenliyorsun</span>
+          <button class="btn ghost" id="edit-cancel" type="button" data-i18n="cancel">Vazgeç</button>
         </div>
         <div class="edit-bar reply-bar" id="reply-bar" hidden>
           <span class="reply-bar-text">Yanıt: <strong id="reply-bar-name"></strong> · <span id="reply-bar-body"></span></span>
-          <button class="btn ghost" id="reply-cancel" type="button">Vazgeç</button>
+          <button class="btn ghost" id="reply-cancel" type="button" data-i18n="cancel">Vazgeç</button>
         </div>
         <form class="composer" id="composer">
           <div class="composer-pill">
-            <button class="btn ghost icon media-btn" id="media-attach" type="button" title="Dosya ekle" aria-label="Dosya ekle">
+            <button class="btn ghost icon media-btn" id="media-attach" type="button" title="Dosya ekle" aria-label="Dosya ekle" data-i18n-title="attach">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5 12.2 19.3a4.3 4.3 0 0 1-6-6l8-8a2.9 2.9 0 0 1 4.1 4.1l-8 8a1.5 1.5 0 0 1-2.1-2.1l7.4-7.4"/></svg>
             </button>
-            <input id="msg-input" type="text" placeholder="Mesaj" autocomplete="off">
-            <button class="btn ghost icon media-btn" id="media-camera" type="button" title="Kamera" aria-label="Kamera" aria-haspopup="menu" aria-expanded="false">
+            <input id="msg-input" type="text" placeholder="Mesaj" data-i18n-ph="message" autocomplete="off">
+            <button class="btn ghost icon media-btn" id="media-camera" type="button" title="Kamera" aria-label="Kamera" aria-haspopup="menu" aria-expanded="false" data-i18n-title="camera">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5h3l1.4-2h7.2L17 8.5h3a1 1 0 0 1 1 1V18a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9.5a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13.5" r="3.2"/></svg>
             </button>
           </div>
           <button class="btn primary mic-btn" type="submit" id="send-btn" title="Sesli mesaj" aria-label="Gönder">
-            <span id="send-label">Gönder</span>
+            <span id="send-label" data-i18n="send">Gönder</span>
             <svg class="mic-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg>
           </button>
           <div class="attach-menu cam-menu" id="cam-menu" role="menu" hidden>
-            <button class="attach-item" id="cam-photo" type="button" role="menuitem">📷 Fotoğraf çek</button>
-            <button class="attach-item" id="cam-video" type="button" role="menuitem">🎥 Video çek</button>
+            <button class="attach-item" id="cam-photo" type="button" role="menuitem" data-i18n="camPhoto">📷 Fotoğraf çek</button>
+            <button class="attach-item" id="cam-video" type="button" role="menuitem" data-i18n="camVideo">🎥 Video çek</button>
           </div>
         </form>
         <div class="composer rec-bar" id="rec-bar" hidden>
           <span class="rec-dot"></span>
           <span class="rec-time" id="rec-time">0:00</span>
-          <span class="rec-hint">Ses kaydı… (en fazla 90 sn)</span>
-          <button class="btn primary" id="rec-send" type="button">Gönder</button>
-          <button class="btn ghost" id="rec-cancel" type="button">İptal</button>
+          <span class="rec-hint" data-i18n="recHint">Ses kaydı… (en fazla 90 sn)</span>
+          <button class="btn primary" id="rec-send" type="button" data-i18n="send">Gönder</button>
+          <button class="btn ghost" id="rec-cancel" type="button" data-i18n="cancelShort">İptal</button>
         </div>
         <input type="file" id="attach-file" accept="image/*,video/*" multiple hidden>
       </section>
@@ -504,7 +519,7 @@
       <button class="btn primary wide" id="chat-fav" type="button">☆ Favoriye al</button>
       <button class="btn ghost wide" id="chat-hide" type="button">Sohbeti gizle</button>
       <button class="btn ghost wide danger-text" id="chat-delete" type="button">Sohbeti sil</button>
-      <button class="btn ghost wide" id="chat-cancel" type="button">Vazgeç</button>
+      <button class="btn ghost wide" id="chat-cancel" type="button" data-i18n="cancel">Vazgeç</button>
     </div>
   </div>
 </div>
@@ -515,13 +530,13 @@
     <h2 id="msg-menu-title">Mesaj</h2>
     <p class="call-state" id="msg-menu-text">Bu mesaj sende.</p>
     <div class="sheet-actions">
-      <button class="btn primary wide" id="msg-reply" type="button">Yanıtla</button>
-      <button class="btn ghost wide" id="msg-emoji-reply" type="button">Emoji ile yanıtla</button>
-      <button class="btn ghost wide" id="msg-gif-reply" type="button">GIF ile yanıtla</button>
-      <button class="btn ghost wide" id="msg-edit" type="button">Düzenle</button>
-      <button class="btn ghost wide danger-text" id="msg-delete" type="button">Mesajı sil</button>
-      <button class="btn ghost wide" id="msg-purge" type="button">Tüm mesajlarımı sil</button>
-      <button class="btn ghost wide" id="msg-cancel" type="button">Vazgeç</button>
+      <button class="btn primary wide" id="msg-reply" type="button" data-i18n="reply">Yanıtla</button>
+      <button class="btn ghost wide" id="msg-emoji-reply" type="button" data-i18n="emojiReply">Emoji ile yanıtla</button>
+      <button class="btn ghost wide" id="msg-gif-reply" type="button" data-i18n="gifReply">GIF ile yanıtla</button>
+      <button class="btn ghost wide" id="msg-edit" type="button" data-i18n="edit">Düzenle</button>
+      <button class="btn ghost wide danger-text" id="msg-delete" type="button" data-i18n="deleteMsg">Mesajı sil</button>
+      <button class="btn ghost wide" id="msg-purge" type="button" data-i18n="purgeMsg">Tüm mesajlarımı sil</button>
+      <button class="btn ghost wide" id="msg-cancel" type="button" data-i18n="cancel">Vazgeç</button>
     </div>
   </div>
 </div>
