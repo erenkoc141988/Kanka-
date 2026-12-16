@@ -326,6 +326,9 @@ const I18N = {
     'Ses oynatılamadı': 'Audio could not be played',
     'Sesli mesajı oynat': 'Play voice message',
     'Sesli mesajı duraklat': 'Pause voice message',
+    'Sesli mesajı sarmak için dokun': 'Tap to seek the voice message',
+    '5 saniye geri sar': 'Skip back 5 seconds',
+    '5 saniye ileri sar': 'Skip forward 5 seconds',
     'sesli mesaj': 'voice message',
     'medya bulunamadı': 'media not found',
     'Orijinal mesaj bulunamadı': 'Original message not found',
@@ -623,6 +626,9 @@ const I18N = {
     'Ses oynatılamadı': "Impossible de lire l'audio",
     'Sesli mesajı oynat': 'Lire le message vocal',
     'Sesli mesajı duraklat': 'Mettre le message vocal en pause',
+    'Sesli mesajı sarmak için dokun': 'Touchez pour avancer dans le message vocal',
+    '5 saniye geri sar': 'Reculer de 5 secondes',
+    '5 saniye ileri sar': 'Avancer de 5 secondes',
     'sesli mesaj': 'message vocal',
     'medya bulunamadı': 'média introuvable',
     'Orijinal mesaj bulunamadı': "Message d'origine introuvable",
@@ -838,7 +844,14 @@ function applyLang(code) {
   document.title = localize('Kanka — eşler arası sohbet');
   localizeTree(document.documentElement);
   if (state.me && state.me.name && state.peerName && $('#convo') && !$('#convo').hidden) {
-    renderMessages(state.peerName);
+    // Dile göre yalnız metinler değişir; listeyi baştan çizme, kaydırma bozulmasın.
+    const box = $('#messages');
+    if (box && box.dataset.friend === state.peerName) {
+      localizeTree(box);
+      stickBottom(box);
+    } else {
+      renderMessages(state.peerName);
+    }
   }
 }
 
@@ -1345,7 +1358,14 @@ function setFriendProfile(friend, data) {
   renderPeers();
   if (state.peerName === friend) {
     renderChatHeader();
-    renderMessages(friend);
+    const box = $('#messages');
+    if (box && box.dataset.friend === friend) {
+      const list = loadMsgs(friend);
+      list.forEach((m) => replaceMsgRow(box, friend, m));
+      stickBottom(box);
+    } else {
+      renderMessages(friend);
+    }
   }
   if (!$('#live').hidden) renderTiles();
 }
@@ -1665,16 +1685,26 @@ function markDelivered(friend, id) {
   if (!id) return;
   const list = loadMsgs(friend);
   let changed = false;
+  const changedIds = [];
   list.forEach((msg) => {
     if (msg.id === id && !msg.delivered) {
       msg.delivered = true;
       msg.failed = false;
       changed = true;
+      changedIds.push(msg.id);
     }
   });
   if (!changed) return;
   localStorage.setItem(msgsKey(friend), JSON.stringify(list));
-  if (state.peerName === friend) renderMessages(friend);
+  if (state.peerName === friend && changedIds.length) {
+    const box = $('#messages');
+    if (box && box.dataset.friend === friend && box.querySelector(`.msg-row[data-mid="${CSS.escape(changedIds[0])}"]`)) {
+      changedIds.forEach((mid) => {
+        const m = list.find((x) => x.id === mid);
+        if (m) refreshMessage(friend, m);
+      });
+    }
+  }
 }
 
 /* Karşı taraf mesajı gördü: kendi mesajımı okundu işaretle. */
@@ -1693,7 +1723,13 @@ function markRead(friend, ids) {
   });
   if (!changed) return;
   localStorage.setItem(msgsKey(friend), JSON.stringify(list));
-  if (state.peerName === friend) renderMessages(friend);
+  if (state.peerName === friend) {
+    const box = $('#messages');
+    const changed = list.filter((msg) => msg.from === state.me.name && set.has(msg.id) && msg.read);
+    if (box && box.dataset.friend === friend && changed.some((msg) => box.querySelector(`.msg-row[data-mid="${CSS.escape(msg.id)}"]`))) {
+      changed.forEach((msg) => refreshMessage(friend, msg));
+    }
+  }
 }
 
 /* Sohbet açıkken görünen karşı mesajlar için okundu bilgisi gönder. */
@@ -2279,7 +2315,10 @@ function updatePeerSub() {
 
 function renderMessagesIf(friend) {
   if (state.peerName === friend) {
-    renderMessages(friend);
+    // Çağıran taraf yeni mesajı zaten sakladı; listeyi baştan çizme.
+    const list = loadMsgs(friend);
+    const last = list[list.length - 1];
+    if (last) appendMessage(friend, last);
     return;
   }
   renderPeers();
@@ -2503,6 +2542,7 @@ async function applyIncoming(data) {
       };
       const reply = cleanReply(data.reply);
       if (reply) record.reply = reply;
+      if (loadMsgs(from).some((m) => m.id && m.id === record.id)) break;
       pushMsg(from, record);
       renderMessagesIf(from);
       notifyNative(from, record.body);
@@ -2519,7 +2559,8 @@ async function applyIncoming(data) {
       item.body = String(data.body || '').slice(0, 4000);
       item.edited = true;
       localStorage.setItem(msgsKey(from), JSON.stringify(list));
-      refreshMessagesIf(from);
+      if (state.peerName === from) refreshMessage(from, item);
+      else renderPeers();
       break;
     }
 
@@ -2533,7 +2574,15 @@ async function applyIncoming(data) {
       localStorage.setItem(msgsKey(from), JSON.stringify(rest));
       state.msgs[from] = rest;
       if (item.media) storeDel('media', item.id);
-      refreshMessagesIf(from);
+      if (state.peerName === from) {
+        const box = $('#messages');
+        const row = box && item.id ? box.querySelector(`.msg-row[data-mid="${CSS.escape(item.id)}"]`) : null;
+        if (row) {
+          row.remove();
+          if (!rest.length) renderMessages(from);
+          else keepChatBottom(box);
+        } else renderMessages(from);
+      } else renderPeers();
       break;
     }
 
@@ -2547,7 +2596,16 @@ async function applyIncoming(data) {
       localStorage.setItem(msgsKey(from), JSON.stringify(rest));
       state.msgs[from] = rest;
       mine.forEach((m) => { if (m.media) storeDel('media', m.id); });
-      refreshMessagesIf(from);
+      if (state.peerName === from) {
+        const box = $('#messages');
+        if (box) {
+          mine.forEach((m) => {
+            if (m.id) box.querySelectorAll(`.msg-row[data-mid="${CSS.escape(m.id)}"]`).forEach((r) => r.remove());
+          });
+          if (!rest.length) renderMessages(from);
+          else keepChatBottom(box);
+        }
+      } else renderPeers();
       break;
     }
 
@@ -2599,10 +2657,12 @@ async function applyIncoming(data) {
         Object.assign(existing, record);
         delete existing.pending;
         localStorage.setItem(msgsKey(from), JSON.stringify(list));
+        if (state.peerName === from) refreshMessage(from, existing);
+        else renderPeers();
       } else {
         pushMsg(from, record);
+        renderMessagesIf(from);
       }
-      renderMessagesIf(from);
       relaySend(from, { kind: 'ack', id: data.id }, true);
       break;
     }
@@ -3034,48 +3094,138 @@ function renderMedia(el, m) {
     return;
   }
 
-  // Sesli mesaj: oynat / duraklat düğmesi.
+  // Sesli mesaj: dalga formu, süre sayacı, oynat/duraklat ve 5 sn geri/ileri sarma.
+  const SKIP = 5;
   const row = document.createElement('div');
   row.className = 'voice';
   const play = document.createElement('button');
   play.type = 'button';
-  play.className = 'voice-btn';
-  play.textContent = '▶';
+  play.className = 'voice-btn voice-play';
+  play.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="ico-play" d="M8 5v14l11-7z"/><path class="ico-pause" d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>';
   play.setAttribute('aria-label', 'Sesli mesajı oynat');
+
+  // Dalga formu (görseldeki dikey çubuklar). Her çubuk aynı yükseklikte değil, sesin ritmine benzer.
+  const wave = document.createElement('button');
+  wave.type = 'button';
+  wave.className = 'voice-wave';
+  wave.setAttribute('aria-label', 'Sesli mesajı sarmak için dokun');
+  const BARS = 48;
+  const bars = [];
+  for (let i = 0; i < BARS; i += 1) {
+    const bar = document.createElement('i');
+    const h = 0.25 + 0.75 * Math.abs(Math.sin(i * 1.7) * 0.6 + Math.sin(i * 0.53) * 0.4);
+    bar.style.setProperty('--h', h.toFixed(2));
+    wave.append(bar);
+    bars.push(bar);
+  }
+
   const time = document.createElement('span');
   time.className = 'voice-time';
-  time.textContent = secs(m.media.dur || 0);
-  const label = document.createElement('span');
-  label.className = 'voice-state';
-  label.textContent = 'sesli mesaj';
-  row.append(play, time, label);
+  const total = Math.max(0, Number(m.media.dur) || 0);
+  time.textContent = `0:00 / ${secs(total)}`;
+
+  const controls = document.createElement('div');
+  controls.className = 'voice-controls';
+  const back = document.createElement('button');
+  back.type = 'button';
+  back.className = 'voice-skip';
+  back.textContent = `↺ ${SKIP}s`;
+  back.title = '5 saniye geri sar';
+  back.setAttribute('aria-label', '5 saniye geri sar');
+  const fwd = document.createElement('button');
+  fwd.type = 'button';
+  fwd.className = 'voice-skip';
+  fwd.textContent = `${SKIP}s ↻`;
+  fwd.title = '5 saniye ileri sar';
+  fwd.setAttribute('aria-label', '5 saniye ileri sar');
+  controls.append(back, fwd);
+
+  row.append(play, wave, controls, time);
   el.append(row);
 
   let audio = null;
-  play.addEventListener('click', async () => {
-    if (!audio) {
+  let totalDur = total;
+  let loadingUrl = null;
+
+  const setPlayIcon = (playing) => {
+    play.classList.toggle('is-playing', playing);
+    play.setAttribute('aria-label', playing ? 'Sesli mesajı duraklat' : 'Sesli mesajı oynat');
+  };
+
+  const paintProgress = () => {
+    const dur = (audio && isFinite(audio.duration) && audio.duration > 0) ? audio.duration : totalDur;
+    const cur = audio ? audio.currentTime : 0;
+    const ratio = dur > 0 ? Math.min(1, Math.max(0, cur / dur)) : 0;
+    bars.forEach((bar, i) => bar.classList.toggle('played', (i + 0.5) / BARS <= ratio));
+    time.textContent = `${secs(cur)} / ${secs(dur)}`;
+  };
+
+  const ensureAudio = async () => {
+    if (audio) return audio;
+    if (loadingUrl) return loadingUrl;
+    loadingUrl = (async () => {
       const url = await mediaUrl(m.id);
       if (!url) {
         toast('Ses bulunamadı');
-        return;
+        loadingUrl = null;
+        return null;
       }
       audio = new Audio(url);
-      audio.addEventListener('ended', () => { play.textContent = '▶'; play.setAttribute('aria-label', 'Sesli mesajı oynat'); });
-      audio.addEventListener('pause', () => { play.textContent = '▶'; play.setAttribute('aria-label', 'Sesli mesajı oynat'); });
-      audio.addEventListener('play', () => { play.textContent = '⏸'; play.setAttribute('aria-label', 'Sesli mesajı duraklat'); });
-    }
-    if (audio.paused) {
-      if (voiceAudio && voiceAudio !== audio) voiceAudio.pause();
-      voiceAudio = audio;
+      audio.preload = 'metadata';
+      if (isFinite(audio.duration) && audio.duration > 0) totalDur = audio.duration;
+      audio.addEventListener('loadedmetadata', () => {
+        if (isFinite(audio.duration) && audio.duration > 0) totalDur = audio.duration;
+        paintProgress();
+      });
+      audio.addEventListener('timeupdate', paintProgress);
+      audio.addEventListener('ended', () => { setPlayIcon(false); audio.currentTime = 0; paintProgress(); });
+      audio.addEventListener('pause', () => setPlayIcon(false));
+      audio.addEventListener('play', () => setPlayIcon(true));
+      loadingUrl = null;
+      return audio;
+    })();
+    return loadingUrl;
+  };
+
+  play.addEventListener('click', async () => {
+    const a = await ensureAudio();
+    if (!a) return;
+    if (a.paused) {
+      if (voiceAudio && voiceAudio !== a) voiceAudio.pause();
+      voiceAudio = a;
       try {
-        await audio.play();
+        await a.play();
       } catch (error) {
         toast('Ses oynatılamadı');
       }
     } else {
-      audio.pause();
+      a.pause();
     }
   });
+
+  // Dalga formuna dokununca o saniyeye atla.
+  wave.addEventListener('click', async (event) => {
+    const a = await ensureAudio();
+    if (!a) return;
+    const dur = (isFinite(a.duration) && a.duration > 0) ? a.duration : totalDur;
+    if (!(dur > 0)) return;
+    const rect = wave.getBoundingClientRect();
+    const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+    a.currentTime = ratio * dur;
+    paintProgress();
+  });
+
+  const skipBy = async (delta) => {
+    const a = await ensureAudio();
+    if (!a) return;
+    const dur = (isFinite(a.duration) && a.duration > 0) ? a.duration : totalDur;
+    a.currentTime = Math.min(dur, Math.max(0, (a.currentTime || 0) + delta));
+    paintProgress();
+  };
+  back.addEventListener('click', () => skipBy(-SKIP));
+  fwd.addEventListener('click', () => skipBy(SKIP));
+
+  paintProgress();
 }
 
 function missingNote() {
@@ -3101,6 +3251,8 @@ function jumpToMessage(mid) {
     return;
   }
   target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  // Aradan sonra sohbet yine en altta kalsın.
+  setTimeout(() => stickBottom(box), 900);
   box.querySelectorAll('.msg-row.flash').forEach((r) => r.classList.remove('flash'));
   target.classList.add('flash');
   clearTimeout(jumpTimer);
@@ -3310,22 +3462,143 @@ function buildMsgRow(m, friend) {
   return row;
 }
 
+/* Sohbet listesini en alta yapıştır: hemen, bir sonraki karede ve yazı tipi/medya yüklenince. */
+function stickBottom(box) {
+  if (!box) return;
+  box.dataset.stick = '1';
+  box.dataset.programmatic = '1';
+  box.scrollTop = box.scrollHeight;
+  requestAnimationFrame(() => { box.dataset.programmatic = '1'; box.scrollTop = box.scrollHeight; });
+  setTimeout(() => { if (box.dataset.stick === '1') { box.dataset.programmatic = '1'; box.scrollTop = box.scrollHeight; } }, 120);
+  setTimeout(() => { if (box.dataset.stick === '1') { box.dataset.programmatic = '1'; box.scrollTop = box.scrollHeight; } }, 400);
+}
+
+/* Yeni satır eklendiğinde veya medya yüklendiğinde kaydırılmış olsa bile en alta iner. */
+function keepChatBottom(box) {
+  if (!box) return;
+  box.dataset.stick = '1';
+  box.dataset.programmatic = '1';
+  box.scrollTop = box.scrollHeight;
+  requestAnimationFrame(() => { box.dataset.stick = '1'; box.dataset.programmatic = '1'; box.scrollTop = box.scrollHeight; });
+  setTimeout(() => { if (box.dataset.stick === '1') { box.dataset.programmatic = '1'; box.scrollTop = box.scrollHeight; } }, 120);
+}
+
+/* Listenin sonuna bir satır ekle; tüm listeyi silip yeniden çizme. */
+function appendMsgRow(box, friend, m) {
+  const el = buildMsgRow(m, friend);
+  el.classList.add('msg-appear');
+  box.append(el);
+  el.querySelectorAll('.cloud-body').forEach((cloud) => {
+    drawCloud(cloud);
+    watchCloud(cloud);
+  });
+  el.querySelectorAll('img, video').forEach((media) => {
+    media.addEventListener('load', toBottomSafe(box));
+    media.addEventListener('loadedmetadata', toBottomSafe(box));
+  });
+  keepChatBottom(box);
+  return el;
+}
+
+function toBottomSafe(box) {
+  return () => { if (box && box.dataset.stick === '1') box.scrollTop = box.scrollHeight; };
+}
+
+/* Var olan satırı yerinde tazele (düzenleme, okundu, yüklenen medya, dil değişimi). */
+function replaceMsgRow(box, friend, m) {
+  const rows = [...box.querySelectorAll('.msg-row')];
+  const old = m.id ? rows.find((r) => r.dataset.mid === m.id) : rows[rows.length - 1];
+  if (!old) return null;
+  const wasStick = box.dataset.stick === '1';
+  const beforeH = box.scrollHeight - old.offsetHeight;
+  const el = buildMsgRow(m, friend);
+  old.replaceWith(el);
+  el.querySelectorAll('.cloud-body').forEach((cloud) => {
+    drawCloud(cloud);
+    watchCloud(cloud);
+  });
+  el.querySelectorAll('img, video').forEach((media) => {
+    media.addEventListener('load', toBottomSafe(box));
+    media.addEventListener('loadedmetadata', toBottomSafe(box));
+  });
+  // Satır yüksekliği değiştiyse ve en alttaysa, en altta kal.
+  if (wasStick) box.scrollTop = box.scrollHeight;
+  else {
+    const delta = (box.scrollHeight - el.offsetHeight) - beforeH; // diğer satırların toplam yükseklik farkı
+    if (delta) box.scrollTop += delta;
+  }
+  // Kaydırma olayı stick bayrağını bozmasın.
+  box.dataset.stick = wasStick ? '1' : '0';
+  return el;
+}
+
+/* Tek mesajı yerinde tazele; satır yoksa listeyi yeniden çiz. */
+function refreshMessage(friend, m) {
+  if (state.peerName !== friend) { renderPeers(); return; }
+  const box = $('#messages');
+  if (!box || box.dataset.friend !== friend) { renderMessages(friend); return; }
+  if (!replaceMsgRow(box, friend, m)) renderMessages(friend);
+  keepChatBottom(box);
+}
+
+function appendSystemNote(friend, text) {
+  if (state.peerName !== friend) return;
+  const box = $('#messages');
+  if (!box || box.dataset.friend !== friend) return;
+  const el = document.createElement('div');
+  el.className = 'msg system note';
+  el.textContent = text;
+  box.append(el);
+  keepChatBottom(box);
+}
+
+/* Sohbete geçici "görülmedi" uyarısını kaldır ya da ekle (bildirimsel durum). */
+function syncOfflineWarn(friend) {
+  if (state.peerName !== friend) return;
+  const box = $('#messages');
+  if (!box || box.dataset.friend !== friend) return;
+  const show = Boolean(DHT && DHT.down);
+  const warn = box.querySelector('.msg.system.warn');
+  if (show && !warn) {
+    const el = document.createElement('div');
+    el.className = 'msg system warn';
+    el.textContent = 'Taşıyıcı sunucu şu an yok. Mesajlar doğrudan eşten eşe gider; eş çevrimdışıysa bu cihazda bekler.';
+    box.append(el);
+    keepChatBottom(box);
+  } else if (!show && warn) {
+    warn.remove();
+  }
+}
+
+/* Sohbete yeni mesaj: mevcut listenin altına ekle, kaydırmayı bozma. */
+function appendMessage(friend, m) {
+  if (state.peerName !== friend) { renderPeers(); return; }
+  const box = $('#messages');
+  if (!box || box.dataset.friend !== friend) { renderMessages(friend); return; }
+  // İlk mesaj geldiyse "şifreli" sistem yazısı listenin başından kalksın.
+  box.querySelectorAll('.e2e-note').forEach((el) => el.remove());
+  appendMsgRow(box, friend, m);
+  markChatRead(friend);
+}
+
 function renderMessages(friend) {
   const box = $('#messages');
   if (cloudObserver) cloudObserver.disconnect();
   box.innerHTML = '';
+  box.dataset.friend = friend;
+  box.dataset.friend = friend;
 
   const list = loadMsgs(friend);
   if (list.length === 0) {
     const el = document.createElement('div');
-    el.className = 'msg system';
+    el.className = 'msg system e2e-note';
     el.textContent = 'Mesajlar uçtan uca şifreli · sunucu okuyamaz';
     box.append(el);
   }
   // Taşıyıcı düğüm yoksa açıkça söyle; mesajlar eşten eşe gider.
   if (DHT && DHT.down) {
     const warn = document.createElement('div');
-    warn.className = 'msg system';
+    warn.className = 'msg system warn';
     warn.textContent = 'Taşıyıcı sunucu şu an yok. Mesajlar doğrudan eşten eşe gider; eş çevrimdışıysa bu cihazda bekler.';
     box.append(warn);
   }
@@ -3339,18 +3612,11 @@ function renderMessages(friend) {
   });
 
   // Her zaman en alta in; yeni mesaj, medya veya yazı tipi yüklemesi yüksekliği değiştirirse de takip et.
-  const stickBottom = () => {
-    box.scrollTop = box.scrollHeight;
-    box.dataset.stick = '1';
-  };
-  stickBottom();
-  requestAnimationFrame(stickBottom);
-  setTimeout(() => { if (box.dataset.stick === '1') stickBottom(); }, 120);
-  setTimeout(() => { if (box.dataset.stick === '1') stickBottom(); }, 400);
   box.querySelectorAll('img, video').forEach((media) => {
-    media.addEventListener('load', () => { if (box.dataset.stick === '1') stickBottom(); });
-    media.addEventListener('loadedmetadata', () => { if (box.dataset.stick === '1') stickBottom(); });
+    media.addEventListener('load', toBottomSafe(box));
+    media.addEventListener('loadedmetadata', toBottomSafe(box));
   });
+  stickBottom(box);
   markChatRead(friend);
 }
 
@@ -3362,7 +3628,7 @@ async function sendMessage(text, reply) {
   const msg = { from: state.me.name, body: text, ts: Date.now(), id, delivered: false };
   if (reply) msg.reply = reply;
   pushMsg(friend, msg);
-  renderMessages(friend);
+  appendMessage(friend, msg);
 
   const payload = { kind: 'msg', id, body: text, ts: msg.ts };
   if (reply) payload.reply = reply;
@@ -3374,7 +3640,7 @@ async function sendMessage(text, reply) {
     if (last) {
       last.failed = true;
       localStorage.setItem(msgsKey(friend), JSON.stringify(list));
-      renderMessages(friend);
+      refreshMessage(friend, last);
     }
   }
 }
@@ -3421,7 +3687,7 @@ async function saveEdit(text) {
   item.body = text;
   item.edited = true;
   localStorage.setItem(msgsKey(edit.friend), JSON.stringify(list));
-  if (state.peerName === edit.friend) renderMessages(edit.friend);
+  if (state.peerName === edit.friend) refreshMessage(edit.friend, item);
   const payload = { kind: 'msg-edit', id: crypto.randomUUID(), ts: Date.now(), mid: edit.id, body: text };
   relaySend(edit.friend, payload);
 }
@@ -3478,7 +3744,7 @@ async function sendMedia(friend, item, note) {
   const record = { from: state.me.name, body: note, ts, id, delivered: false, media: meta };
   if (reply) record.reply = reply;
   pushMsg(friend, record);
-  renderMessages(friend);
+  appendMessage(friend, record);
 
   const notePayload = { kind: 'media-note', id: `${id}:n`, mid: id, ts, note };
   if (reply) notePayload.reply = reply;
@@ -3512,7 +3778,7 @@ async function sendMedia(friend, item, note) {
     if (last) {
       last.failed = true;
       localStorage.setItem(msgsKey(friend), JSON.stringify(list));
-      renderMessages(friend);
+      refreshMessage(friend, last);
     }
   } else if (parts && parts.length) {
     // Karşı taraf medyayı alıp onaylamadıysa bir süre sonra parçaları yeniden gönder.
@@ -4063,7 +4329,14 @@ function saveProfileModal() {
   closeProfileModal();
   renderMe();
   renderPeers();
-  if (state.peerName) renderMessages(state.peerName);
+  if (state.peerName) {
+    const box = $('#messages');
+    if (box && box.dataset.friend === state.peerName) {
+      const list = loadMsgs(state.peerName);
+      list.forEach((m) => replaceMsgRow(box, state.peerName, m));
+      stickBottom(box);
+    } else renderMessages(state.peerName);
+  }
   if (!$('#live').hidden) renderTiles();
   if (changed) {
     shareProfileAll();
@@ -6339,6 +6612,7 @@ function bindAppEvents() {
   });
   $('#messages').addEventListener('scroll', () => {
     const b = $('#messages');
+    if (b.dataset.programmatic === '1') { b.dataset.programmatic = '0'; return; }
     const near = b.scrollHeight - b.scrollTop - b.clientHeight < 80;
     b.dataset.stick = near ? '1' : '0';
   });

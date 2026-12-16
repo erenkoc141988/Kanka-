@@ -1114,7 +1114,7 @@ button {
   background: #000;
 }
 .msg-video:not([src]) { min-height: 160px; }
-.voice { display: flex; align-items: center; gap: 10px; padding: 4px 6px; }
+.voice { display: flex; align-items: center; gap: 8px; padding: 4px 6px; width: 100%; min-width: 230px; }
 .voice-btn {
   width: 36px; height: 36px;
   flex: none;
@@ -1122,13 +1122,49 @@ button {
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
-  font-size: 13px;
   display: grid; place-items: center;
   cursor: pointer;
 }
+.voice-btn svg { width: 18px; height: 18px; fill: currentColor; display: block; }
+.voice-btn .ico-pause { display: none; }
+.voice-btn.is-playing .ico-play { display: none; }
+.voice-btn.is-playing .ico-pause { display: block; }
 .msg.out .voice-btn { background: rgba(255, 255, 255, .18); border-color: transparent; color: var(--on-accent); }
-.voice-time { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
-.voice-state { font-size: 11.5px; opacity: .7; }
+.voice-wave {
+  flex: 1 1 auto;
+  min-width: 80px;
+  height: 38px;
+  display: flex; align-items: center; gap: 2px;
+  padding: 0 2px;
+  border: none; background: transparent;
+  cursor: pointer;
+}
+.voice-wave i {
+  flex: 1 1 0;
+  min-width: 1.5px;
+  height: calc(var(--h, .5) * 100%);
+  border-radius: 2px;
+  background: currentColor;
+  opacity: .38;
+}
+.voice-wave i.played { opacity: 1; }
+.msg.out .voice-wave i { background: var(--on-accent); }
+.voice:not(.msg.out) .voice-wave i { background: var(--accent); }
+.voice-controls { display: flex; gap: 4px; flex: none; }
+.voice-skip {
+  flex: none;
+  padding: 4px 7px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.msg.out .voice-skip { background: rgba(255, 255, 255, .18); border-color: transparent; color: var(--on-accent); }
+.voice-time { font-family: ui-monospace, Menlo, monospace; font-size: 11.5px; flex: none; white-space: nowrap; }
 .media-missing { display: block; padding: 8px 6px 2px; font-size: 12px; opacity: .7; }
 .rec-bar { align-items: center; }
 .rec-dot { width: 10px; height: 10px; border-radius: 50%; background: #e0435c; animation: pulse 1s ease-in-out infinite; }
