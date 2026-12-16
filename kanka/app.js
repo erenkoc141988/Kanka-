@@ -948,7 +948,37 @@ async function identityTick() {
 async function publicIdentity(friend) {
   const dir = await DHT.readDir(friend);
   if (dir && dir.pub && dir.pub.x) return dir;
+  // Taşıyıcı yoksa ya da yanıt vermiyorsa: kişi çevrimiçiyse açık anahtarını doğrudan sor.
+  const direct = await askKeyDirect(friend);
+  if (direct && direct.pub && direct.pub.x) {
+    pubCache.set(friend, direct.pub);
+    return { entity: '', pub: direct.pub, alias: direct.alias || '', photo: direct.photo || '' };
+  }
   return null;
+}
+
+/* Doğrudan bağlantıdan açık anahtar iste. Kişi çevrimiçi değilse null döner. */
+function askKeyDirect(friend) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (value) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish(null), 8000);
+    connectTo(friend, 7000).then((conn) => {
+      conn.on('data', (data) => {
+        if (data && data.kind === 'key-answer') {
+          finish(data);
+          setTimeout(() => { try { conn.close(); } catch (error) { /* yok */ } }, 400);
+        }
+      });
+      conn.on('close', () => finish(null));
+      conn.send({ kind: 'key-ask', from: state.me.name });
+    }).catch(() => finish(null));
+  });
 }
 
 const pubCache = new Map();
@@ -1035,7 +1065,11 @@ async function relaySend(friend, payload, silent, fresh = false) {
   };
   const envelope = await encryptPayload(friend, item, fresh);
   if (!envelope) return false;
-  return postBox(friend, item.id, JSON.stringify(envelope));
+  try {
+    return Boolean(await postBox(friend, item.id, JSON.stringify(envelope)));
+  } catch (error) {
+    return false; // taşıyıcı yoksa: mesaj doğrudan bağlantıyla gider
+  }
 }
 
 /* ---------- çevrimiçilik ---------- */
@@ -1356,6 +1390,11 @@ async function sendTo(name, payload) {
 /* Gelen veriler (doğrudan bağlantı) */
 function handleData(conn, data) {
   if (!data || typeof data !== 'object') return;
+  // Kişi bizden açık anahtar istedi: ver (taşıyıcı kapalıyken arama böyle çalışır).
+  if (data.kind === 'key-ask') {
+    answerKeyAsk(conn);
+    return;
+  }
   const from = normalizeName(data.from || '');
   if (from && from !== state.me.name) {
     state.online[from] = true;
@@ -1364,6 +1403,18 @@ function handleData(conn, data) {
     updatePeerSub();
   }
   applyIncoming(data);
+}
+
+/* Açık anahtar isteğine yanıt: ad, anahtar, görünen ad ve fotoğraf. */
+async function answerKeyAsk(conn) {
+  try {
+    const { pub } = await loadKeys();
+    const profile = myProfile();
+    conn.send({
+      kind: 'key-answer', from: state.me.name, pub,
+      alias: profile.alias || '', photo: profile.photo || '',
+    });
+  } catch (error) { /* yok */ }
 }
 
 function markOnline(name) {
@@ -1657,9 +1708,9 @@ async function acceptRequest() {
 
   addFriend(name);
   const queued = await relaySend(name, { kind: 'friend-accept', ...myProfile() }, undefined, true);
-  sendTo(name, { kind: 'friend-accept', from: state.me.name, ...myProfile() }).catch(() => {});
+  const direct = await sendTo(name, { kind: 'friend-accept', from: state.me.name, ...myProfile() }).catch(() => false);
   startChat(name);
-  toast(queued ? `${name} eklendi` : `${name} eklendi · yanıt gitmedi`);
+  toast(queued || direct ? `${name} eklendi` : `${name} eklendi · yanıt gitmedi`);
 }
 
 async function rejectRequest() {
@@ -1692,7 +1743,9 @@ async function findUser() {
 
   const jwk = await friendJwk(name, true);
   if (!jwk) {
-    box.innerHTML = `<p class="hint">“${name}” bulunamadı. Kişi en az bir kez giriş yapmış olmalı.</p>`;
+    box.innerHTML = DHT && DHT.down
+      ? `<p class="hint">“${name}” şu an bulunamadı. Taşıyıcı sunucu kapalı; kişi uygulamayı açık tutuyorsa tekrar dene.</p>`
+      : `<p class="hint">“${name}” bulunamadı. Kişi en az bir kez giriş yapmış olmalı.</p>`;
     return;
   }
   const profile = friendProfile(name);
@@ -1720,10 +1773,10 @@ async function findUser() {
     const button = event.currentTarget;
     button.disabled = true;
     const queued = await relaySend(name, { kind: 'friend-request', ...myProfile() }, undefined, true);
-    sendTo(name, { kind: 'friend-request', from: state.me.name, ...myProfile() }).catch(() => {});
-    toast(queued ? 'İstek gönderildi' : 'İstek gönderilemedi');
-    button.textContent = queued ? 'Gönderildi' : 'Tekrar dene';
-    button.disabled = queued;
+    const direct = await sendTo(name, { kind: 'friend-request', from: state.me.name, ...myProfile() }).catch(() => false);
+    toast(queued || direct ? 'İstek gönderildi' : 'İstek gönderilemedi');
+    button.textContent = queued || direct ? 'Gönderildi' : 'Tekrar dene';
+    button.disabled = queued || direct;
   });
 }
 
@@ -2249,9 +2302,9 @@ async function sendMessage(text, reply) {
   if (reply) payload.reply = reply;
   const queued = await relaySend(friend, payload);
   // Doğrudan bağlantı varsa anında da gider. Karşı taraf aynı kimliği bir kez işler.
-  sendTo(friend, { ...payload, from: state.me.name }).catch(() => {});
+  const direct = await sendTo(friend, { ...payload, from: state.me.name }).catch(() => false);
 
-  if (!queued) {
+  if (!queued && !direct) {
     const list = loadMsgs(friend);
     const last = list.find((m) => m.id === id);
     if (last) {
