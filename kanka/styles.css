@@ -2218,6 +2218,8 @@ button {
 @media (max-width: 900px) {
   .login { align-items: flex-start; padding: 18px 14px 30px; }
   .login-shell { grid-template-columns: minmax(0, 460px); justify-content: center; gap: 16px; }
+  .login-intro { display: none; }
+  .login-card { justify-self: center; margin: 0 auto; }
   .login-intro { padding: 20px 18px 18px; border-radius: 22px; }
   .intro-brand .mark { width: 46px; height: 46px; border-radius: 13px; font-size: 22px; }
   .intro-name { font-size: 26px; }
