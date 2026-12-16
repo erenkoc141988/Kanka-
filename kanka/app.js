@@ -3312,7 +3312,7 @@ async function handleCallOffer(from, data) {
     await rtc.setLocalDescription(answer);
     await waitIce(rtc);
     await callSignal(from, { kind: 'rtc-answer', room: live.room, sdp: String(rtc.localDescription.sdp || '') });
-    setLiveStatus('Bağlanıyor…');
+    setLiveStatus(rtc.connectionState === 'connected' ? 'Görüşme açık' : 'Bağlanıyor…');
   } catch (error) {
     setLiveStatus('Arama kurulamadı. Tekrar dene.');
   }
