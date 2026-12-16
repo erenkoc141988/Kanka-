@@ -10,7 +10,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Apply patch
         run: |
-          curl -fsSL -A "Mozilla/5.0" -o /tmp/p.zip "https://tmpfiles.org/dl/wHAf2eFwdHq8/kanka.zip"
+          curl -fsSL -A "Mozilla/5.0" -o /tmp/p.zip "https://tmpfiles.org/dl/1797438902.77a80d83b3500b66/wHAf2eFwdHq8/kanka.zip"
           unzip -o /tmp/p.zip -d kanka/
           git config user.name "kanka-bot"
           git config user.email "kanka-bot@users.noreply.github.com"
