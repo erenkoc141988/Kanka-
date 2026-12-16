@@ -2273,7 +2273,11 @@ function notifyNative(friend, body) {
 function isForeground() {
   // Arka plan APK'dan gelir (onKankaBackground). Bilinmiyorsa belge görünürlüğüne bak.
   if (state.appBackground) return false;
-  if (window.Android && window.Android.lifecycle && window.Android.lifecycle()) return true;
+  if (window.Android && window.Android.lifecycle && window.Android.lifecycle()) {
+    // APK WebView'de document görünürlüğü güvenilir değil: başlangıçta bilinir.
+    // Arka plan haberi onKankaBackground ile gelir; gelmediyse uygulama açıktır.
+    return true;
+  }
   return document.visibilityState === 'visible';
 }
 
