@@ -170,7 +170,7 @@ const I18N = {
     'Mesajı sil': 'Delete message',
     'Tüm mesajlarımı sil': 'Delete all my messages',
     'Eş ağı': 'Peer network',
-    'Kayıtlar tıpkı Jami gibi eşlerde/taşıyıcıda durur; sunucu içeriği okuyamaz, istek sınırı yoktur.': 'Records stay on peers/relays just like Jami; the server cannot read the content and there is no request limit.',
+    'Kayıtlar eşlerde ve taşıyıcıda durur; sunucu içeriği okuyamaz, istek sınırı yoktur.': 'Records stay on peers/relays like a peer network; the server cannot read the content and there is no request limit.',
     'PIN gir': 'Enter PIN',
     '4 rakam gir.': 'Enter 4 digits.',
     'Tamam': 'OK',
@@ -484,7 +484,7 @@ const I18N = {
     'Mesajı sil': 'Supprimer le message',
     'Tüm mesajlarımı sil': 'Supprimer tous mes messages',
     'Eş ağı': 'Réseau pair à pair',
-    'Kayıtlar tıpkı Jami gibi eşlerde/taşıyıcıda durur; sunucu içeriği okuyamaz, istek sınırı yoktur.': "Les enregistrements restent sur les pairs/relais comme avec Jami ; le serveur ne peut pas lire le contenu et il n'y a pas de limite de requêtes.",
+    'Kayıtlar eşlerde ve taşıyıcıda durur; sunucu içeriği okuyamaz, istek sınırı yoktur.': "Les enregistrements restent sur les pairs/relais comme dans le réseau pair à pair de Kanka ; le serveur ne peut pas lire le contenu et il n'y a pas de limite de requêtes.",
     'PIN gir': 'Saisir le PIN',
     '4 rakam gir.': 'Saisissez 4 chiffres.',
     'Tamam': 'OK',
@@ -1588,8 +1588,8 @@ async function addressOf(name) {
 // Sunucu yalnız genel anahtarı, son görülme saatini ve şifreli kutuyu tutar.
 // Mesaj anahtarı cihazlarda kalır; sunucu içeriği okuyamaz.
 const API = { key: '/api/key', presence: '/api/presence', relay: '/api/relay' }; // sadece eski sürüm uyumu; yeni akış eş ağı (DHT)
-// Eş ağı (Jami modeli): kayıtlar eşlerde tutulur. Eski sunucu kuyruğu silindi.
-// Jami modeli: kayıtlar eşlerin (taşıyıcının) şifreli kutularında tutulur.
+// Eş ağı: kayıtlar eşlerde tutulur. Eski sunucu kuyruğu silindi.
+// Kayıtlar eşlerin (taşıyıcının) şifreli kutularında tutulur.
 // İstek sınırı yoktur; düğüm içeriği okuyamaz. Eski /api/relay kuyruğu kullanılmaz.
 /* ---------- eşler arası şifreleme (ECDH + AES-GCM) ---------- */
 // Mesaj anahtarı cihazlarda kalır. Sunucu yalnız şifreli kutuyu taşır, içeriği okuyamaz.
@@ -1793,7 +1793,7 @@ function markChatRead(friend) {
 
 const NET_HOST = (window.KankaDht && window.KankaDht.cfg) ? window.KankaDht.cfg().relay : 'https://relay.kanka.app';
 const DHT = window.KankaDht;
-const DHT_KEY = (name) => 'kanka.jami.' + name;
+const DHT_KEY = (name) => 'kanka.dht.' + name;
 const SLOT_WINDOW = 64;      // bir gönderen için önceden açılan kutu adedi
 const SLOT_LOW = 16;         // bu sayının altına inince sahibi pencereyi büyütür
 const OUT_HOLD = 80;         // yollanan ama alıcıya ulaşmamış seans kaydı sınırı
@@ -2006,7 +2006,7 @@ async function postBlob(friend, id, blob) {
   }
 }
 
-/* ---------- giden kutusu (Jami modeli) ----------
+/* ---------- giden kutusu (eş ağı) ----------
    Eş çevrimdışıysa şifreli zarf bu cihazda bekler. Eş yeniden çevrimiçi
    olunca (doğrudan bağlantı kurulunca) kendiliğinden teslim edilir. */
 const outboxKey = () => `kanka.outbox.${(state.me && state.me.name) || ''}`;
@@ -2097,7 +2097,7 @@ async function flushOutbox(onlyFriend) {
   }
 }
 
-/* Şifreli zarfı gönder: önce doğrudan eşe (Jami gibi eşten eşe), yoksa
+/* Şifreli zarfı gönder: önce doğrudan eşe (eşten eşe), yoksa
    taşıyıcı düğüme, o da yoksa cihazdaki giden kutusuna. */
 async function relaySend(friend, payload, silent, fresh = false) {
   const item = {
@@ -2617,7 +2617,7 @@ function handleData(conn, data) {
     collectPart({ id: `${data.mid}:p${data.p}`, from: data.from, blob: JSON.stringify(data) }, data).catch(() => {});
     return;
   }
-  // Şifreli zarf doğrudan eşten geldi (Jami gibi eşten eşe): cihazda çöz.
+  // Şifreli zarf doğrudan eşten geldi (eşten eşe): cihazda çöz.
   if (!data.kind && data.v && data.from && data.pub && data.iv && data.ct) {
     const from = normalizeName(data.from || '');
     if (from && from !== state.me.name) markOnline(from);
@@ -4007,7 +4007,7 @@ function scheduleMediaRetry(friend, mid, parts) {
   }, 12000);
 }
 
-/* Medya zarfını parçala ve eşe doğrudan gönder (Jami gibi).
+/* Medya zarfını parçala ve eşe doğrudan gönder.
    Doğrudan bağlantı yoksa parça taşıyıcıya bırakılır; o da yoksa giden kutusunda bekler. */
 async function sendMediaParts(friend, mid, envelope) {
   const full = envelope.ct;

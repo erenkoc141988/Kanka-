@@ -1,9 +1,9 @@
-// Kanka eş ağı istemcisi (Jami modeli).
+// Kanka eş ağı istemcisi.
 // Kayıtlar düğümlerde (eş / taşıyıcı) içerik adresiyle durur, sunucu içeriği okuyamaz.
 //
 //  - kutu (blob): adres = içeriğin özeti. Gönderenin şifreli zarfı.
 //  - liste: "benim gelen kutularım" kaydı; imzalı, gönderen için ofsetli.
-//  - kasa (dir): ad -> şifreli açık anahtar kaydı (Jami "ısrarlı kayıt" gibi).
+//  - kasa (dir): ad -> şifreli açık anahtar kaydı (ısrarlı kayıt gibi).
 //  - seans (ptr): şifreli {to, box, key}; taşıyıcı yalnız bundan kutuyu iletir.
 //
 // Taşıyıcı düğüm tek adresten çalışır (kanka-peer/node.mjs ya da Worker).
@@ -185,7 +185,7 @@ window.KankaDht = (() => {
 
   /* ---------- liste: imzalı ve ofsetli ---------- */
   const listText = (entity, cids, off) => `${entity}:${cids.join(',')}:${off}`;
-  // Liste, sahibinin o kullanıcıya ayırdığı ofset kadar yer açar (Jami'deki kova gibi).
+  // Liste, sahibinin o kullanıcıya ayırdığı ofset kadar yer açar (kova gibi).
   // Yazma yalnızca sahibindedir: imza sahibin liste anahtarıyla atılır.
   async function apiList(method, data) {
     try {
