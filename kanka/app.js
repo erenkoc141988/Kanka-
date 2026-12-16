@@ -6122,7 +6122,17 @@ function bindAppEvents() {
   $('#rail-chats').addEventListener('click', () => showSideView('chats'));
   $('#rail-prefs').addEventListener('click', () => showSideView('prefs'));
   $('#rail-themes').addEventListener('click', () => showSideView('themes'));
-  $('#rail-lang').addEventListener('click', () => showSideView('themes'));
+  // Profil üstündeki bayrak: dil seçimi Ayarlar'da. Zaten Ayarlar'daysan sıradaki dile geç.
+  $('#rail-lang').addEventListener('click', () => {
+    if ($('#prefs-view').hidden) {
+      showSideView('prefs');
+      return;
+    }
+    const order = ['tr', 'en', 'fr'];
+    const next = order[(order.indexOf(state.lang) + 1) % order.length];
+    applyLang(next);
+    toast(`${LANGS[next].short} ${LANGS[next].flag} · ${LANGS[next].name}`);
+  });
   $$('.lang-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       applyLang(btn.dataset.lang);
