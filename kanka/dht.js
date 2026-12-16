@@ -6,7 +6,7 @@
 //  - kasa (dir): ad -> şifreli açık anahtar kaydı (ısrarlı kayıt gibi).
 //  - seans (ptr): şifreli {to, box, key}; taşıyıcı yalnız bundan kutuyu iletir.
 //
-// Taşıyıcı düğüm tek adresten çalışır (kanka-peer/node.mjs ya da Worker).
+// Taşıyıcı düğüm tek adresten çalışır (kanka-peer/node.mjs, Fly.io).
 // Varsayılan adres `home`. Site GitHub Pages'te yalnız statik dosya sunar;
 // taşıyıcı yoksa uygulama açılır, mesajlar bekler (bkz. app.js trasportDurumu).
 // Adres değişince yalnız `home` satırı değişir (ya da localStorage kanka.dht.cfg).
@@ -17,19 +17,18 @@ window.KankaDht = (() => {
   const TD = new TextDecoder();
   const LIST_MAX = 120;
   const TIMEOUT = 8000;
-  // Taşıyıcı düğüm adresi: GitHub Pages sitesi. Kayıtlar sitenin kendi
-  // /relay klasöründe şifreli dosya olarak durur; ayrı sunucu yoktur.
-  const SITE = location.origin + location.pathname.replace(/\/index\.html$/, '').replace(/\/+$/, '');
-  const HOME = SITE;
-  // Kasa (ad -> açık anahtar) sitenin /relay klasöründedir; diğer uçlar HOME'dadır.
-  const DIR_BASE = SITE + '/relay';
+  // Taşıyıcı düğüm adresi: Fly.io (kanka-peer/node.mjs).
+  // Kayıtlar bu sunucunun diskinde şifreli olarak durur; sunucu içeriği okuyamaz.
+  const HOME = 'https://kanka-relay.fly.dev';
+  // Kasa (ad -> açık anahtar) da taşıyıcıdadır; diğer uçlar HOME'dadır.
+  const DIR_BASE = HOME;
 
   const cfg = () => {
     try {
       const saved = JSON.parse(localStorage.getItem('kanka.dht.cfg') || '{}');
-      const home = HOME;
+      const home = saved.dht || HOME;
       return {
-        dht: String(saved.dht || home).replace(/\/+$/, ''),
+        dht: String(home).replace(/\/+$/, ''),
         relay: String(saved.relay || home).replace(/\/+$/, ''),
       };
     } catch (error) {
@@ -160,11 +159,12 @@ window.KankaDht = (() => {
     try {
       await call(DIR_BASE, '/dir', {
         method: 'PUT', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ id, value, hash: await hex(text) }),
+        body: JSON.stringify({ id, value, hash: await hex(text), name }),
       }, false);
-    } catch (error) { /* uç yok: defter dosyası kullanılır */ }
-    await ensureInIndex(name, value);
-    return id;
+      return id;
+    } catch (error) {
+      return id;
+    }
   }
   async function openDirValue(name, value) {
     if (!value || typeof value !== 'object' || !value.iv || !value.ct) return null;
@@ -173,15 +173,6 @@ window.KankaDht = (() => {
     if (data.token !== await hex(`kanka.dir|${name}|${data.entity}`)) return null;
     return data;
   }
-  async function dirFromIndex(name) {
-    try {
-      const list = await readDirIndex();
-      const row = list.find((item) => item.n === name);
-      if (!row) return { found: false, data: null };
-      const data = await openDirValue(name, row);
-      return { found: true, data };
-    } catch (error) { return { found: false, data: null }; }
-  }
   async function readDir(name) {
     try {
       const res = await call(DIR_BASE, `/dir?id=${encodeURIComponent(await dirCid(name))}`);
@@ -189,41 +180,31 @@ window.KankaDht = (() => {
         const data = await openDirValue(name, JSON.parse(res.value));
         if (data) return data;
       }
-    } catch (error) { /* uç yok: defter dosyasına bak */ }
-    const local = await dirFromIndex(name);
-    return local.data;
+    } catch (error) { /* sonraki tur */ }
+    // Taşıyıcıda adla arama (adres bilinmeden bulunur).
+    return findDir(name);
   }
-  /* writeDir: uca yazar; uç yoksa (statik GitHub Pages) sessizce geçer.
-     Kaydın kendisi hesap defteri dosyasına (index.json) eklenir. */
-  async function ensureInIndex(name, value) {
+  /* Adla arama: kasa kaydının adresini bilmeyen kişi /dir?name=<ad> ucundan
+     bulur. Uç yoksa eski defter (index.json) denenir. */
+  async function findDir(name) {
     try {
-      const list = await readDirIndex(true);
-      let row = list.find((item) => item.n === name);
-      let changed = false;
-      if (!row) { row = { n: name }; list.push(row); changed = true; }
-      if (row.ts !== value.ts || row.ct !== value.ct) {
-        row.ts = value.ts; row.ct = value.ct; row.iv = value.iv; row.at = value.at;
-        changed = true;
+      const res = await call(DIR_BASE, `/dir?name=${encodeURIComponent(name)}`);
+      if (res && typeof res.value === 'string') {
+        const data = await openDirValue(name, JSON.parse(res.value));
+        if (data) return data;
       }
-      if (!changed) return;
-      const base = cfg().relay;
-      const r = await fetchTimeout(base + '/relay/register.json?name=' + encodeURIComponent(name), {
-        method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ row }),
-      }, 8000);
-      return r.ok;
-    } catch (error) { return false; }
+    } catch (error) { /* eski defter */ }
+    return null;
   }
-  /* ---------- hesap defteri: sitenin /relay/index.json dosyası ----------
-     readDir önce uca bakar (/relay/dir?id=...); uç yoksa (statik site, 405/404)
-     defter dosyasını (ad -> kayıt) okur. Defterdeki kayıt aynı biçimdedir:
-     { at:'kanka.dir', iv, ct, ts } (ad anahtarıyla kilitli). Defter GitHub'daki
-     bir dosya olduğu için uygulaması kapalı kişi de bulunur. */
+  /* ---------- ad defteri (taşıyıcı): kayıtlı adlar ----------
+     Keşif için adı bilinen kişi /dir?name ucundan bulunur. Defter, taşıyıcı
+     düğümünün tuttuğu ad listesidir; yoksa boş liste döner (uygulama çalışır). */
   let dirIndexCache = null;
   let dirIndexAt = 0;
   async function readDirIndex(force = false) {
     if (!force && dirIndexCache && Date.now() - dirIndexAt < 120000) return dirIndexCache;
     try {
-      const res = await fetchTimeout(DIR_BASE + '/index.json?t=' + Date.now(), { cache: 'no-store' });
+      const res = await fetchTimeout(DIR_BASE + '/dir-list?t=' + Date.now(), { cache: 'no-store' });
       if (!res.ok) return dirIndexCache || [];
       const data = await res.json();
       const list = Array.isArray(data) ? data : (Array.isArray(data && data.names) ? data.names : []);
@@ -284,10 +265,7 @@ window.KankaDht = (() => {
   }
 
   /* ---------- kutu zarfı: imzalı, ADRES İÇERİĞE BAĞLI ---------- */
-  // zarf = { zi: 'kanka.box|<id>', env: {...şifreli zarf...} }. Alıcı imza yerine
-  // içerik adresine güvenir: zarf değişirse adres değişir, liste kaydı geçersiz olur.
   const boxSeed = (toName, toPub, id) => `kanka-box|${toName}|${pubSeed(toPub)}|${id}`;
-  // Gönderen kendi anahtarını bilir; düğüm adı bilmez (seed cihazda türetilir).
   const boxKey = (toName, toPub) => discoveryKey('kanka-box-key|' + toName + '|' + pubSeed(toPub));
   async function sealBox(toName, toPub, id, env) {
     const zi = `kanka.box|${id}`;
@@ -358,9 +336,6 @@ window.KankaDht = (() => {
      Satır imzalıdır ve sahibi gönderendir. Alıcı, kendi adına açılmış satırları
      taşıyıcıdan ister. Böylece liste gizliliği korunur; düğüm içeriği göremez. */
   const lineKey = (toSeed, owner) => hex(`kanka.line|${toSeed}|${owner}`);
-  // Hat kimliği: alıcının açık anahtarı + gönderenin liste anahtarının özeti.
-  // İmza metni, doğrulayan tarafın da üretebildiği sabit bir metindir:
-  //   "kanka-line|<alıcı seed>|<sahip izi>:<kutular>"
   const lineOwner = (listPub) => hex(`kanka.owner|${listPub.x}|${listPub.y}`);
   const lineKeyOf = (toPub, owner) => `kanka.line|${pubSeed(toPub)}|${owner}`;
   const lineText = (toPub, owner, cids) => `${lineKeyOf(toPub, owner)}:${cids.join(',')}`;
@@ -382,7 +357,6 @@ window.KankaDht = (() => {
     for (const line of res.lines) {
       if (!Array.isArray(line.cids) || !line.pub || !line.owner) continue;
       const cids = line.cids.filter((id) => /^[a-f0-9]{64}$/.test(id));
-      // Satır sahibi kendi liste anahtarıyla imzalar; anahtar özeti satır sahibi iziyle eşleşmeli.
       const owner = await lineOwner(line.pub);
       if (owner !== line.owner) continue;
       const ok = await verify(line.pub, lineText(me.pub, owner, cids), line.sig || '');
@@ -392,7 +366,6 @@ window.KankaDht = (() => {
   }
 
   /* ---------- taşıyıcı (relay): yalnız şifreli seans kaydı ---------- */
-  // ptr = { owner: '<pubSeed>', v: 3, pub, iv, ct }: ct = şifreli {to, box, key, dir}
   async function sealPtr(pub, data) {
     return { v: 3, pub, ...(await lockWith('kanka-ptr|' + pubSeed(pub), data)) };
   }
@@ -418,7 +391,7 @@ window.KankaDht = (() => {
     fetchTimeout, toB64, fromB64, hex,
     cidOf, putCid, getCid, put,
     newListKey, sign, verify, discoveryKey, lockWith, unlockWith, pubSeed,
-    writeDir, readDir, refreshDir, readDirIndex, dirCid, deliver, linesFor, readLine, boxKey,
+    writeDir, readDir, findDir, refreshDir, readDirIndex, dirCid, deliver, linesFor, readLine, boxKey,
     listText, writeList, readList, claimSlot,
     sealBox, openBox, review,
     sealPtr, openPtr, postPtr, pullPtrs, writeLine, readLines, lineKeyOf,

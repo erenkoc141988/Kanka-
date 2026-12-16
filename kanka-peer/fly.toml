@@ -1,0 +1,43 @@
+# Fly.io — Kanka taşıyıcı düğümü (tek küçük makine)
+# Yayına alma: kanka-peer/DEPLOY.md
+# Bölge: fra (Avrupa). Dışa giden trafik bu bölgede $0.02/GB.
+#
+# Ücretsiz plan ayda $5 kullanım kredisi verir; küçük makine 7/24 açıkken
+# ~$2.19/ay, trafik + disk ile ~$2.8/ay → kredi içinde kalır.
+
+app = "kanka-relay"
+primary_region = "fra"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8080"
+  DATA_DIR = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Taşıyıcı 7/24 açık kalmalı; uyku yok.
+  auto_stop_machines = "off"
+  auto_start_machines = false
+  min_machines_running = 1
+  processes = ["app"]
+
+[[vm]]
+  # Tek küçük makine: 1 paylaşımlı CPU + 256 MB RAM (~$2.19/ay).
+  size = "shared-cpu-1x"
+  memory = "256mb"
+
+[checks.health]
+  type = "http"
+  path = "/health"
+  protocol = "http"
+  interval = "30s"
+  timeout = "5s"
+  grace_period = "5s"
+
+[mounts]
+  # Kalıcı depo (kutu, hat, kasa). Volume "fly volumes create kanka_data" ile açılır.
+  source = "kanka_data"
+  destination = "/data"
