@@ -17,9 +17,12 @@ window.KankaDht = (() => {
   const TD = new TextDecoder();
   const LIST_MAX = 120;
   const TIMEOUT = 8000;
-  // Taşıyıcı düğüm adresi. Değişirse yalnız bu satır değişir.
-  // Boş bırakılırsa uygulama açılır ama mesajlar taşınmaz (yalnız çevrimiçi eşler).
-  const HOME = 'https://kanka-kbgl57.freebuff.site';
+  // Taşıyıcı düğüm adresi: GitHub Pages sitesi. Kayıtlar sitenin kendi
+  // /relay klasöründe şifreli dosya olarak durur; ayrı sunucu yoktur.
+  const SITE = location.origin + location.pathname.replace(/\/index\.html$/, '').replace(/\/+$/, '');
+  const HOME = SITE;
+  // Kasa (ad -> açık anahtar) sitenin /relay klasöründedir; diğer uçlar HOME'dadır.
+  const DIR_BASE = SITE + '/relay';
 
   const cfg = () => {
     try {
@@ -154,25 +157,84 @@ window.KankaDht = (() => {
     const id = await dirCid(name);
     const value = { at: 'kanka.dir', ...(await lockWith('kanka-dir|' + name, { entity, pub, token })), ts: Date.now() };
     const text = JSON.stringify(value);
-    await call(cfg().relay, '/dir', {
-      method: 'PUT', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ id, value, hash: await hex(text) }),
-    }, false);
+    try {
+      await call(DIR_BASE, '/dir', {
+        method: 'PUT', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ id, value, hash: await hex(text) }),
+      }, false);
+    } catch (error) { /* uç yok: defter dosyası kullanılır */ }
+    await ensureInIndex(name, value);
     return id;
+  }
+  async function openDirValue(name, value) {
+    if (!value || typeof value !== 'object' || !value.iv || !value.ct) return null;
+    const data = await unlockWith('kanka-dir|' + name, value);
+    if (!data || !data.entity || !data.pub || !data.pub.x) return null;
+    if (data.token !== await hex(`kanka.dir|${name}|${data.entity}`)) return null;
+    return data;
+  }
+  async function dirFromIndex(name) {
+    try {
+      const list = await readDirIndex();
+      const row = list.find((item) => item.n === name);
+      if (!row) return { found: false, data: null };
+      const data = await openDirValue(name, row);
+      return { found: true, data };
+    } catch (error) { return { found: false, data: null }; }
   }
   async function readDir(name) {
     try {
-      const res = await call(cfg().relay, `/dir?id=${encodeURIComponent(await dirCid(name))}`);
-      if (!res || typeof res.value !== 'string' || typeof res.ts !== 'number') return null;
-      const value = JSON.parse(res.value);
-      const data = await unlockWith('kanka-dir|' + name, value);
-      if (!data || !data.entity || !data.pub || !data.pub.x) return null;
-      if (data.token !== await hex(`kanka.dir|${name}|${data.entity}`)) return null;
-      return data;
+      const res = await call(DIR_BASE, `/dir?id=${encodeURIComponent(await dirCid(name))}`);
+      if (res && typeof res.value === 'string' && typeof res.ts === 'number') {
+        const data = await openDirValue(name, JSON.parse(res.value));
+        if (data) return data;
+      }
+    } catch (error) { /* uç yok: defter dosyasına bak */ }
+    const local = await dirFromIndex(name);
+    return local.data;
+  }
+  /* writeDir: uca yazar; uç yoksa (statik GitHub Pages) sessizce geçer.
+     Kaydın kendisi hesap defteri dosyasına (index.json) eklenir. */
+  async function ensureInIndex(name, value) {
+    try {
+      const list = await readDirIndex(true);
+      let row = list.find((item) => item.n === name);
+      let changed = false;
+      if (!row) { row = { n: name }; list.push(row); changed = true; }
+      if (row.ts !== value.ts || row.ct !== value.ct) {
+        row.ts = value.ts; row.ct = value.ct; row.iv = value.iv; row.at = value.at;
+        changed = true;
+      }
+      if (!changed) return;
+      const base = cfg().relay;
+      const r = await fetchTimeout(base + '/relay/register.json?name=' + encodeURIComponent(name), {
+        method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ row }),
+      }, 8000);
+      return r.ok;
+    } catch (error) { return false; }
+  }
+  /* ---------- hesap defteri: sitenin /relay/index.json dosyası ----------
+     readDir önce uca bakar (/relay/dir?id=...); uç yoksa (statik site, 405/404)
+     defter dosyasını (ad -> kayıt) okur. Defterdeki kayıt aynı biçimdedir:
+     { at:'kanka.dir', iv, ct, ts } (ad anahtarıyla kilitli). Defter GitHub'daki
+     bir dosya olduğu için uygulaması kapalı kişi de bulunur. */
+  let dirIndexCache = null;
+  let dirIndexAt = 0;
+  async function readDirIndex(force = false) {
+    if (!force && dirIndexCache && Date.now() - dirIndexAt < 120000) return dirIndexCache;
+    try {
+      const res = await fetchTimeout(DIR_BASE + '/index.json?t=' + Date.now(), { cache: 'no-store' });
+      if (!res.ok) return dirIndexCache || [];
+      const data = await res.json();
+      const list = Array.isArray(data) ? data : (Array.isArray(data && data.names) ? data.names : []);
+      dirIndexCache = list.map((row) => (typeof row === 'string' ? { n: row, ts: 0 } : row)).filter((row) => row && typeof row.n === 'string');
+      dirIndexAt = Date.now();
+      return dirIndexCache;
     } catch (error) {
-      return null;
+      return dirIndexCache || [];
     }
   }
+  async function refreshDir() { return readDirIndex(true); }
 
   /* ---------- yerel kasa (bu cihaz): liste anahtarı ve oturum anahtarı ---------- */
   const vaultStore = (name) => `kanka.vault.${name}.v2`;
@@ -356,7 +418,7 @@ window.KankaDht = (() => {
     fetchTimeout, toB64, fromB64, hex,
     cidOf, putCid, getCid, put,
     newListKey, sign, verify, discoveryKey, lockWith, unlockWith, pubSeed,
-    writeDir, readDir, dirCid, deliver, linesFor, readLine, boxKey,
+    writeDir, readDir, refreshDir, readDirIndex, dirCid, deliver, linesFor, readLine, boxKey,
     listText, writeList, readList, claimSlot,
     sealBox, openBox, review,
     sealPtr, openPtr, postPtr, pullPtrs, writeLine, readLines, lineKeyOf,

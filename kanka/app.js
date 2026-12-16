@@ -1849,6 +1849,7 @@ async function ensureIdentity() {
   try {
     await DHT.writeDir(me.name, me.entity, me.pub, await DHT.hex(`kanka.dir|${me.name}|${me.entity}`));
     await DHT.writeList(me, me.inbox, 0);
+    await registerSection(me);
   } catch (error) { /* ağ yoksa sonraki turda */ }
   savePeer();
   return true;
@@ -1858,6 +1859,20 @@ async function publishKey() {
   const ok = await ensureIdentity();
   if (ok) await identityTick(true);
   return ok;
+}
+
+/* Sitenin taşıyıcı sunucusu yoksa (GitHub Pages statik) kayıtlar GitHub'daki
+   bir dosyaya yazılır: /relay/register.json?name=<ad>. Sunucu ucu yoksa
+   bu istek 405 döner ve sessizce geçilir. */
+async function registerSection(me) {
+  try {
+    if (!DHT || !DHT.writeDir) return;
+    const dir = await DHT.readDir(me.name);
+    if (dir && dir.entity === me.entity) return;
+    const base = (DHT.cfg ? DHT.cfg().relay : '') + '/relay/register.json?name=' + encodeURIComponent(me.name);
+    const body = JSON.stringify({ name: me.name, entity: me.entity, pub: me.pub, token: await DHT.hex(`kanka.dir|${me.name}|${me.entity}`) });
+    await DHT.fetchTimeout(base, { method: 'PUT', headers: { 'content-type': 'application/json' }, body }, 6000);
+  } catch (error) { /* yok */ }
 }
 
 /* Kasa bekçisi: açık anahtarı ve listeyi yayınlar. */
@@ -2138,7 +2153,9 @@ async function relaySend(friend, payload, silent, fresh = false) {
     ts: payload.ts || Date.now(),
     id: payload.id || crypto.randomUUID(),
   };
-  if (!(await friendJwk(friend, fresh))) await findAccount(friend);
+  // Kişi çevrimdışı olabilir: doğrudan bağlantı yerine önce hesap defterinden
+  // anahtar bul ve şifreli zarfı taşıyıcı kutusuna bırak (kutu bekler, kişi açınca alır).
+  if (!(await friendJwk(friend, fresh)) && !(await findAccount(friend))) return false;
   const envelope = await encryptPayload(friend, item, fresh);
   if (!envelope) return false;
 
@@ -3032,7 +3049,8 @@ async function findUser() {
   box.innerHTML = '<p class="hint">Aranıyor…</p>';
 
   // Kayıt defteri: kişi uygulamayı açık tutmasa da adı bulunur.
-  let jwk = await findAccount(name, 2);
+  let jwk = await findAccount(name, 1);
+  if (!jwk && DHT && DHT.refreshDir) { try { await DHT.refreshDir(); } catch (error) { /* yok */ } jwk = await findAccount(name, 1); }
   if (!jwk) jwk = await friendJwk(name, true);
   if (!jwk) {
     // Kişi yeni kayıt olmuş olabilir: birkaç saniye kısa aralıklarla ara.
