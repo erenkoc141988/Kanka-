@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Paketi indir ve ac
         run: |
-          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797445868.d846d649848c95/wlAX2orJfF4L/kanka-216.zip" -o /tmp/kanka.zip
+          curl -fsSL -m 120 -A "Mozilla/5.0" "https://tmpfiles.org/dl/1797445978.10c0980c8e650aa6/whAX2orXK4Vo/kanka-216.zip" -o /tmp/kanka.zip
           unzip -o -q /tmp/kanka.zip -d kanka/
           sha256sum kanka/app.js kanka/styles.css kanka/index.html kanka/kanka.apk
       - name: Commit
