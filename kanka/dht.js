@@ -159,7 +159,7 @@ window.KankaDht = (() => {
     try {
       await call(DIR_BASE, '/dir', {
         method: 'PUT', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ id, value, hash: await hex(text), name }),
+        body: JSON.stringify({ id, value, hash: await hex(text), name, token: pushToken() }),
       }, false);
       return id;
     } catch (error) {
@@ -196,6 +196,17 @@ window.KankaDht = (() => {
     } catch (error) { /* eski defter */ }
     return null;
   }
+  /* FCM bildirim adresi (APK'dan): ad -> cihaz. APK saklar, uygulama okur. */
+  function pushToken() {
+    try {
+      if (window.Android && typeof window.Android.pushToken === 'function') {
+        const token = window.Android.pushToken();
+        if (token && String(token).length > 10) return String(token);
+      }
+      return localStorage.getItem('kanka.push.token') || '';
+    } catch (error) { return ''; }
+  }
+
   /* ---------- ad defteri (taşıyıcı): kayıtlı adlar ----------
      Keşif için adı bilinen kişi /dir?name ucundan bulunur. Defter, taşıyıcı
      düğümünün tuttuğu ad listesidir; yoksa boş liste döner (uygulama çalışır). */
@@ -383,9 +394,34 @@ window.KankaDht = (() => {
     return res && Array.isArray(res.ptrs) ? res.ptrs : [];
   }
 
+  /* ---------- FCM bildirim: ad -> token kaydı ve uyandırma ----------
+     /push/register {name, token}   telefonu kaydet (APK bildirim servisi)
+     /push/send {to, from, envelope} alıcının telefonunu uyandır (şifreli zarf) */
+  async function postJson(url, data, ms = 6000) {
+    try {
+      const res = await fetchTimeout(url, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data),
+      }, ms);
+      return res.ok ? await res.json().catch(() => ({})) : { ok: false, status: res.status };
+    } catch (error) {
+      return { ok: false, error: true };
+    }
+  }
+  async function registerPush(name, token, ms = 6000) {
+    if (!name || !token) return false;
+    const out = await postJson(cfg().relay + '/push/register', { name, token }, ms);
+    return Boolean(out && out.ok);
+  }
+  async function sendPush(to, from, envelope, ms = 6000) {
+    if (!to) return false;
+    const out = await postJson(cfg().relay + '/push/send', { to, from, envelope: envelope || '' }, ms);
+    return Boolean(out && out.ok);
+  }
+
   return {
     cfg,
     home: HOME,
+    postJson, registerPush, sendPush, pushToken,
     setCfg(next) { localStorage.setItem('kanka.dht.cfg', JSON.stringify({ ...cfg(), ...next })); },
     get down() { return down; },
     fetchTimeout, toB64, fromB64, hex,

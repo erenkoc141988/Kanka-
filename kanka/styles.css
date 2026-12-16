@@ -2264,3 +2264,11 @@ button {
   .intro-features { grid-template-columns: 1fr; }
   .intro-feature.wide { grid-column: auto; }
 }
+
+/* Ad defterinden gelen benzer ad önerileri (arama bulamadıysa). */
+.search-result .known-list { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 14px 12px; }
+.known-chip {
+  border: 1px solid var(--border); background: var(--surface); color: var(--text);
+  border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer;
+}
+.known-chip:hover { background: var(--accent-soft); border-color: var(--accent); }

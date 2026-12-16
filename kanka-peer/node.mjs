@@ -16,7 +16,7 @@
 // Depo: DATA_DIR=/data verilirse kayıtlar JSON dosyasına yazılır (Fly disk kalıcılığı).
 
 import { createServer } from 'node:http';
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, timingSafeEqual, createSign } from 'node:crypto';
 import { readFileSync, writeFileSync, renameSync, mkdirSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -28,6 +28,74 @@ const SEED = /^[A-Za-z0-9_|-]{16,200}$/;
 const OWNER = /^[a-f0-9]{64}$/;
 const ENTITY = /^[a-f0-9]{64}$/;
 const SIG = /^[A-Za-z0-9+/]+={0,2}$/;
+
+/* ---------- FCM (HTTP v1) bildirim gönderimi ----------
+   FCM_SERVICE_ACCOUNT: Firebase servis hesabı JSON'u (env ya da dosya yolu).
+   Mesaj metni sunucudan geçmez; yalnız şifreli zarf (envelope) taşınır.
+   Telefonda uygulama (APK) bildirimi cihazda çözer. */
+const b64url = (value) => Buffer.from(value).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const te = new TextEncoder();
+const fcmCache = { token: '', exp: 0 };
+
+function fcmAccount() {
+  // Sıra: FCM_SERVICE_ACCOUNT (JSON metni ya da dosya yolu), FCM_SERVICE_ACCOUNT_FILE,
+  // DATA_DIR / data dizinindeki fcm.json. Anahtar depoya yazılmaz; Fly gizli değişkeni
+  // ya da diske konan dosyadır.
+  const candidates = [
+    process.env.FCM_SERVICE_ACCOUNT || '',
+    process.env.FCM_SERVICE_ACCOUNT_FILE || '',
+    join(process.env.DATA_DIR || '/data', 'fcm.json'),
+    join(process.cwd(), 'fcm.json'),
+  ];
+  for (const raw of candidates) {
+    if (!raw) continue;
+    try {
+      let text = raw.trim();
+      if (!text.startsWith('{')) text = readFileSync(text, 'utf8');
+      const sa = JSON.parse(text);
+      if (sa.client_email && sa.private_key && sa.project_id) return sa;
+    } catch (error) { /* sonraki kaynak */ }
+  }
+  return null;
+}
+
+async function fcmToken(sa, force = false) {
+  const now = Math.floor(Date.now() / 1000);
+  if (!force && fcmCache.token && fcmCache.exp - 120 > now) return fcmCache.token;
+  const head = b64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const payload = b64url(JSON.stringify({
+    iss: sa.client_email,
+    scope: 'https://www.googleapis.com/auth/firebase.messaging',
+    aud: sa.token_uri || 'https://oauth2.googleapis.com/token',
+    iat: now,
+    exp: now + 3600,
+  }));
+  const signer = createSign('RSA-SHA256');
+  signer.update(`${head}.${payload}`);
+  signer.end();
+  const sig = signer.sign(String(sa.private_key).replace(/\\n/g, '\n'));
+  const assertion = `${head}.${payload}.${b64url(sig)}`;
+  const res = await fetch(sa.token_uri || 'https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: `grant_type=${encodeURIComponent('urn:ietf:params:oauth:grant-type:jwt-bearer')}&assertion=${encodeURIComponent(assertion)}`,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.access_token) throw new Error('oauth ' + (data.error || res.status));
+  fcmCache.token = data.access_token;
+  fcmCache.exp = now + (Number(data.expires_in) || 3600);
+  return fcmCache.token;
+}
+
+async function fcmSend(sa, token, payload) {
+  const res = await fetch(`https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`, {
+    method: 'POST',
+    headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+    body: JSON.stringify({ message: { token, data: payload, android: { priority: 'high' } } }),
+  });
+  const text = await res.text().catch(() => '');
+  return { ok: res.ok, status: res.status, text };
+}
 
 /* ---------- kalıcı depo (isteğe bağlı): DATA_DIR / store.json ---------- */
 function openStore(dir) {
@@ -144,7 +212,7 @@ export function createNode(options = {}) {
       }
 
       if (path === '/health' && req.method === 'GET') {
-        return send(res, 200, { ok: true, node: nodeId, ...stats });
+        return send(res, 200, { ok: true, node: nodeId, push: Boolean(fcmAccount()), ...stats });
       }
 
       /* ---------- içerik adresli kayıtlar ---------- */
@@ -236,6 +304,49 @@ export function createNode(options = {}) {
         return send(res, 200, row);
       }
 
+      /* ---------- FCM bildirim adresi: ad -> token ---------- */
+      if (path === '/push/register' && req.method === 'POST') {
+        const data = await readBody(req);
+        const name = data && typeof data.name === 'string' ? data.name.trim().toLowerCase() : '';
+        const token = data && typeof data.token === 'string' ? data.token : '';
+        if (!/^[A-Za-z0-9_.-]{1,64}$/.test(name) || !/^[A-Za-z0-9_:.-]{20,4096}$/.test(token)) {
+          return send(res, 400, { ok: false, error: 'bad request' });
+        }
+        store.set(`P:${name}`, { token, ts: Date.now() });
+        persist();
+        return send(res, 200, { ok: true });
+      }
+
+      if (path === '/push/send' && req.method === 'POST') {
+        const data = await readBody(req);
+        const to = data && typeof data.to === 'string' ? data.to.trim().toLowerCase() : '';
+        const from = data && typeof data.from === 'string' ? data.from.slice(0, 60) : '';
+        const envelope = data && typeof data.envelope === 'string' ? data.envelope.slice(0, 4000) : '';
+        if (!/^[A-Za-z0-9_.-]{1,64}$/.test(to)) return send(res, 400, { ok: false, error: 'bad to' });
+        const row = store.get(`P:${to}`);
+        if (!row || !row.token) return send(res, 200, { ok: false, reason: 'no-token' });
+        const sa = fcmAccount();
+        if (!sa) return send(res, 500, { ok: false, reason: 'no-account' });
+        const payload = { from };
+        if (envelope) payload.envelope = envelope;
+        try {
+          let access = await fcmToken(sa);
+          let out = await fcmSend(sa, access, payload);
+          if (out.status === 401) {
+            access = await fcmToken(sa, true);
+            out = await fcmSend(sa, access, payload);
+          }
+          if (!out.ok) {
+            // Kayıt düşmüşse (uygulama silinmiş) adresi sil; yeni APK açılışta yeniden yazar.
+            if (out.text.includes('UNREGISTERED')) { store.delete(`P:${to}`); persist(); }
+            return send(res, 502, { ok: false, status: out.status, detail: out.text.slice(0, 200) });
+          }
+          return send(res, 200, { ok: true });
+        } catch (error) {
+          return send(res, 500, { ok: false, reason: String(error.message || error).slice(0, 120) });
+        }
+      }
+
       /* ---------- adresli kayıt (kasa): ad -> şifreli değer ----------
          Değerin kendi özeti adres olur; ad da değerin içinde taşınır.
          Düğüm burada da içeriği okuyamaz, yalnız kendi özetini kontrol eder. */
@@ -252,6 +363,12 @@ export function createNode(options = {}) {
         // Adla arama: ad, değerin şifreli zarfı içinde taşınır; uygulama gönderir.
         const name = typeof data.name === 'string' ? data.name.trim() : '';
         if (name && /^[A-Za-z0-9_.-]{1,64}$/.test(name)) putDirName(name, { name, id: data.id, ts: row.ts });
+        // Telefonun bildirim adresi (FCM token): ad -> token. Şifreli değildir,
+        // yalnız bildirim göndermek için kullanılır (içerik taşımaz).
+        if (name && typeof data.token === 'string' && /^[A-Za-z0-9_:.-]{20,4096}$/.test(data.token)) {
+          store.set(`P:${name}`, { token: data.token, ts: row.ts });
+          persist();
+        }
         return send(res, 200, { ok: true });
       }
 

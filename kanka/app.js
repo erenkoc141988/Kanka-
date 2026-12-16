@@ -70,7 +70,7 @@ const I18N = {
     'Tema': 'Theme',
     'Başla': 'Start',
     'Veriler yalnız bu cihazda kalır. Sohbetler sunucuya yazılmaz.': 'Data stays on this device only. Chats are not written to a server.',
-    'APK indir · Android (v2.13)': 'Download APK · Android (v2.13)',
+    'APK indir · Android (v2.14)': 'Download APK · Android (v2.14)',
     'Sohbetler': 'Chats',
     'Medya': 'Media',
     'kullanıcı adı yaz': 'type a username',
@@ -98,7 +98,7 @@ const I18N = {
     'Arka planda çalışma izni': 'Background permission',
     'Pil izni ver, bildirimler kesilmesin': 'Allow battery use so alerts keep coming',
     'APK indir': 'Download APK',
-    'Android uygulaması (v2.13)': 'Android app (v2.13)',
+    'Android uygulaması (v2.14)': 'Android app (v2.14)',
     'Paylaş': 'Share',
     'Bağlantıyı arkadaşına gönder': 'Send the link to a friend',
     'Çıkış yap': 'Log out',
@@ -384,7 +384,7 @@ const I18N = {
     'Tema': 'Thème',
     'Başla': 'Commencer',
     'Veriler yalnız bu cihazda kalır. Sohbetler sunucuya yazılmaz.': 'Les données restent sur cet appareil. Les discussions ne sont pas envoyées à un serveur.',
-    'APK indir · Android (v2.13)': "Télécharger l'APK · Android (v2.13)",
+    'APK indir · Android (v2.14)': "Télécharger l'APK · Android (v2.14)",
     'Sohbetler': 'Discussions',
     'Medya': 'Média',
     'kullanıcı adı yaz': 'écrire un pseudo',
@@ -412,7 +412,7 @@ const I18N = {
     'Arka planda çalışma izni': 'Autorisation en arrière-plan',
     'Pil izni ver, bildirimler kesilmesin': 'Autoriser la batterie pour garder les alertes',
     'APK indir': "Télécharger l'APK",
-    'Android uygulaması (v2.13)': 'Application Android (v2.13)',
+    'Android uygulaması (v2.14)': 'Application Android (v2.14)',
     'Paylaş': 'Partager',
     'Bağlantıyı arkadaşına gönder': 'Envoyer le lien à un ami',
     'Çıkış yap': 'Se déconnecter',
@@ -1651,6 +1651,9 @@ async function pushNativeKey(friend, key) {
     const value = b64(raw);
     if (window.Android.setKey) window.Android.setKey(friend, value);
     else if (window.Android.saveKey) window.Android.saveKey(friend, value);
+    // Bildirim başlığında gösterilen ad da APK'ya yazılır (ad gizli kalır).
+    const profile = friendProfile(friend);
+    if (window.Android.setAlias) window.Android.setAlias(friend, (profile && profile.alias) || friend);
   } catch (error) { /* APK yok ya da dışa aktarılamadı */ }
 }
 
@@ -1877,6 +1880,7 @@ async function registerSection(me) {
 
 /* Kasa bekçisi: açık anahtarı ve listeyi yayınlar. */
 let identityAt = 0;
+let pushRegAt = 0;
 async function identityTick(force = false) {
   const me = state.me;
   if (!me.entity) return;
@@ -1887,6 +1891,14 @@ async function identityTick(force = false) {
     if (!dir || dir.entity !== me.entity) {
       await DHT.writeDir(me.name, me.entity, me.pub, await DHT.hex(`kanka.dir|${me.name}|${me.entity}`));
     }
+    // Bildirim adresi (FCM token) değiştiyse en fazla 60 saniyede bir taşıyıcıya yaz.
+    const token = DHT.pushToken ? DHT.pushToken() : '';
+    if (token && localStorage.getItem(`kanka.push.token.sent.${me.name}`) !== token && Date.now() - pushRegAt > 60000) {
+      pushRegAt = Date.now();
+      if (await DHT.registerPush(me.name, token, 5000)) {
+        localStorage.setItem(`kanka.push.token.sent.${me.name}`, token);
+      }
+    }
     const list = await DHT.readList(me.entity);
     if (!list || !list.ok) await DHT.writeList(me, me.inbox, 0);
   } catch (error) { /* sonraki tur */ }
@@ -1894,8 +1906,19 @@ async function identityTick(force = false) {
 
 /* Halka açık kimlik: ad -> kasa kaydı (yoksa taşıyıcıdaki seans kayıtlarından bulunur). */
 async function publicIdentity(friend) {
-  const dir = await DHT.readDir(friend);
+  let dir = null;
+  try { dir = await DHT.readDir(friend); } catch (error) { dir = null; }
   if (dir && dir.pub && dir.pub.x) return dir;
+  // Taşıyıcı yok/yanıt vermiyor: kişi çevrimiçiyse açık anahtarını doğrudan sor.
+  if (!dir) {
+    try {
+      const directKey = await askKeyDirect(friend);
+      if (directKey && directKey.x) {
+        pubCache.set(friend, directKey);
+        return { entity: '', pub: directKey, alias: '', photo: '' };
+      }
+    } catch (error) { /* yok */ }
+  }
   // Taşıyıcı yoksa ya da yanıt vermiyorsa: kişi çevrimiçiyse açık anahtarını doğrudan sor.
   const direct = await askKeyDirect(friend);
   if (direct && direct.pub && direct.pub.x) {
@@ -1915,8 +1938,8 @@ function askKeyDirect(friend) {
       clearTimeout(timer);
       resolve(value);
     };
-    const timer = setTimeout(() => finish(null), 8000);
-    connectTo(friend, 7000).then((conn) => {
+    const timer = setTimeout(() => finish(null), 5000);
+    connectTo(friend, 4000).then((conn) => {
       conn.on('data', (data) => {
         if (data && data.kind === 'key-answer') {
           finish(data);
@@ -1932,13 +1955,20 @@ function askKeyDirect(friend) {
 /* Hesap defteri: taşıyıcıdaki şifreli ad kaydı (ad -> açık anahtar).
    Kişi çevrimdışı ya da uygulaması kapalı olsa da kayıt bulunur. */
 async function findAccount(name, tries = 1) {
-  if (!name || !DHT || !DHT.readDir) return null;
+  if (!name || !DHT) return null;
   for (let i = 0; i < tries; i++) {
     try {
-      const dir = await DHT.readDir(name);
-      if (dir && dir.pub && dir.pub.x) {
-        rememberFriendPub(name, dir.pub);
-        return dir.pub;
+      if (DHT.findDir) {
+        const dir = await DHT.findDir(name);
+        if (dir && dir.pub && dir.pub.x) {
+          rememberFriendPub(name, dir.pub);
+          return dir.pub;
+        }
+      }
+      const byId = DHT.readDir ? await DHT.readDir(name) : null;
+      if (byId && byId.pub && byId.pub.x) {
+        rememberFriendPub(name, byId.pub);
+        return byId.pub;
       }
     } catch (error) { /* sonraki deneme */ }
     if (i + 1 < tries) await new Promise((done) => setTimeout(done, 900));
@@ -2114,6 +2144,8 @@ async function flushOutbox(onlyFriend) {
         relayed = await postBox(friend, pending[pending.length - 1].id, JSON.stringify(pending[pending.length - 1].env));
       } catch (error) { relayed = false; }
       if (relayed) {
+        const last = pending[pending.length - 1];
+        if (last && last.env && !last.silent) pushWake(friend, last.env).catch(() => {});
         for (const item of pending) {
           await outboxRemove(item.id);
           if (!item.env || !item.env.mid) markDelivered(friend, item.id);
@@ -2189,11 +2221,36 @@ async function pushWake(friend, envelope) {
       env = JSON.stringify({ v: envelope.v, from: envelope.from, pub: envelope.pub, iv: envelope.iv, ct: envelope.ct });
       if (env.length > 3500) env = '';
     } catch (error) { env = ''; }
+    if (DHT.sendPush) return await DHT.sendPush(friend, state.me.name, env, 6000);
     const res = await DHT.fetchTimeout(base + '/push/send', {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ to: friend, from: state.me.name, envelope: env }),
     }, 6000);
     return res.ok;
+  } catch (error) {
+    return false;
+  }
+}
+
+/* Telefonun FCM adresini taşıyıcıya kaydet: ad -> token (kilit ekranı bildirimi). */
+async function registerPushNow(force = false) {
+  try {
+    const me = state.me;
+    if (!me || !me.name || !DHT || !DHT.registerPush) return false;
+    await ensureIdentity();
+    let token = '';
+    try {
+      if (window.Android && typeof window.Android.pushToken === 'function') token = window.Android.pushToken() || '';
+    } catch (error) { token = ''; }
+    if (!token) token = localStorage.getItem('kanka.push.token') || '';
+    if (!token || token.length < 20) return false;
+    if (!force) {
+      const key = `kanka.push.registered.${me.name}`;
+      if (localStorage.getItem(key) === token) return true;
+    }
+    const ok = await DHT.registerPush(me.name, token, 6000);
+    if (ok) localStorage.setItem(`kanka.push.registered.${me.name}`, token);
+    return ok;
   } catch (error) {
     return false;
   }
@@ -2206,15 +2263,17 @@ function notifyNative(friend, body) {
     if (isForeground()) return;
     const profile = friendProfile(friend);
     const title = (profile && profile.alias) || friend;
-    window.Android.notify(title, localize(String(body || '').slice(0, 300)));
+    // Bildirim metni cihazda kalır; sunucuya gitmez.
+    window.Android.notify(title, String(body || '').slice(0, 300));
   } catch (error) { /* yok */ }
 }
 
 /* ---------- çevrimiçilik ---------- */
 // Ön planda mıyız? APK'da bu bilgi yerel köprüden gelir; tarayıcıda sekme görünürlüğü.
 function isForeground() {
-  const nativeLife = Boolean(window.Android && window.Android.lifecycle && window.Android.lifecycle());
-  if (nativeLife) return !state.appBackground;
+  // Arka plan APK'dan gelir (onKankaBackground). Bilinmiyorsa belge görünürlüğüne bak.
+  if (state.appBackground) return false;
+  if (window.Android && window.Android.lifecycle && window.Android.lifecycle()) return true;
   return document.visibilityState === 'visible';
 }
 
@@ -2408,7 +2467,7 @@ async function relayLoop() {
       const status = await pollRelay(true);
       // Mesajlar artık doğrudan eşten eşe gider; taşıyıcı yalnız yedek.
       // Seyrek yoklama, ücretsiz sunucunun günlük istek hakkını korur.
-      if (status === 200) pause = isForeground() ? 12000 : 60000;
+      if (status === 200) pause = isForeground() ? 12000 : (window.Android ? 15000 : 60000);
       else pause = DHT.down ? 30000 : 15000;
     } catch (error) {
       pause = 15000;
@@ -2567,6 +2626,9 @@ async function startPeer() {
     setNet('çevrimiçi');
     heartbeat();
     presenceSend(state.friends);
+    // Eş bağlantısı hazır: taşıyıcıya ad kaydını ve bildirim adresini tazele.
+    identityTick(true).catch(() => {});
+    registerPushNow().catch(() => {});
   });
 
   peer.on('error', (error) => {
@@ -2581,6 +2643,40 @@ async function startPeer() {
   peer.on('connection', (conn) => {
     conn.on('data', (data) => handleData(conn, data));
   });
+}
+
+/* Eş bağlantısı bekçisi: PeerJS sunucusu koptuysa 30 saniyede bir yeniden dene.
+   Böylece uygulama arka planda/kilitta kalınca bile kişi bulunur ve mesaj gider. */
+let watchdogAt = 0;
+/* Dışarıya bağlantı aynası: varsayılan PeerJS sunucusu (0.peerjs.com).
+   Eş yalnız gelen bağlantı beklemekle kalmaz, kişiye de buradan ulaşmayı dener. */
+function knownPeer() {
+  const now = Date.now();
+  const p = state.known;
+  if (p && !p.destroyed && !p.disconnected) return p;
+  if (p && now - (state.knownAt || 0) < 30000) return null;
+  state.knownAt = now;
+  try {
+    if (state.known) { try { state.known.destroy(); } catch (error) { /* yok */ } }
+    state.known = new Peer();
+    return state.known;
+  } catch (error) { return null; }
+}
+function peerWatchdog() {
+  setInterval(() => {
+    if (!state.me || !state.me.name) return;
+    if (document.visibilityState === 'hidden' && !window.Android) return;
+    const peer = state.peer;
+    const dead = !peer || peer.destroyed || peer.disconnected;
+    const mirror = state.known;
+    const mirrorDead = !mirror || mirror.destroyed || mirror.disconnected;
+    if (!dead && !mirrorDead) return;
+    const now = Date.now();
+    if (now - watchdogAt < 25000) return;
+    watchdogAt = now;
+    if (mirrorDead) { try { state.known = null; } catch (error) { /* yok */ } knownPeer(); }
+    if (dead) startPeer();
+  }, 20000);
 }
 
 function nameTaken() {
@@ -2600,42 +2696,48 @@ function nameTaken() {
   toast('Bu ad şu an başka bir cihazda açık. Bağlantı bekleniyor.');
 }
 
-/* Bağlantı kur. Karşı taraf çevrimdışıysa hata verir. */
+/* Bağlantı kur. Karşı taraf çevrimdışıysa hata verir.
+   Önce dışa bağlantı aynası (varsayılan PeerJS), o yoksa kendi eş sunucumuz. */
 function connectTo(name, timeoutMs = 8000) {
   return new Promise((resolve, reject) => {
     addressOf(name).then((address) => {
-      const peer = state.peer;
-      if (!peer) {
-        reject(new Error('offline'));
-        return;
-      }
-
       let done = false;
+      let timer = null;
       const finish = (error, conn) => {
         if (done) return;
         done = true;
         clearTimeout(timer);
-        peer.off('error', onPeerError);
         if (error) reject(error);
         else resolve(conn);
       };
+      timer = setTimeout(() => finish(new Error('offline')), timeoutMs);
 
-      const onPeerError = (error) => {
-        if (error.type === 'peer-unavailable') finish(new Error('offline'));
+      const attempt = (peer) => {
+        if (!peer || done) return;
+        const onPeerError = (error) => {
+          if (error && error.type === 'peer-unavailable') finish(new Error('offline'));
+        };
+        if (peer.on) peer.on('error', onPeerError);
+        let conn;
+        try {
+          conn = peer.connect(address, { reliable: true });
+        } catch (error) {
+          finish(new Error('offline'));
+          return;
+        }
+        conn.on('open', () => { if (peer.off) peer.off('error', onPeerError); finish(null, conn); });
+        conn.on('error', () => finish(new Error('offline')));
       };
-      const timer = setTimeout(() => finish(new Error('offline')), timeoutMs);
 
-      peer.on('error', onPeerError);
-
-      let conn;
-      try {
-        conn = peer.connect(address, { reliable: true });
-      } catch (error) {
-        finish(new Error('offline'));
+      const mirror = knownPeer();
+      if (mirror) {
+        if (mirror.open) { attempt(mirror); return; }
+        const boot = setTimeout(() => { if (!done && state.peer) attempt(state.peer); }, Math.min(2500, Math.max(800, timeoutMs - 2500)));
+        mirror.on('open', () => { clearTimeout(boot); attempt(mirror); });
+        mirror.on('error', () => { clearTimeout(boot); if (state.peer) attempt(state.peer); else finish(new Error('offline')); });
         return;
       }
-      conn.on('open', () => finish(null, conn));
-      conn.on('error', () => finish(new Error('offline')));
+      attempt(state.peer);
     }).catch(() => reject(new Error('offline')));
   });
 }
@@ -3029,6 +3131,23 @@ async function rejectRequest() {
   await relaySend(name, { kind: 'friend-reject' });
 }
 
+/* Taşıyıcıya kayıtlı adlar (ad defteri): yazılan adla benzer olanlar.
+   Kişi adını tam yazamadıysa ya da büyük/küçük harf farklıysa bulmayı kolaylaştırır. */
+async function knownNames(needle) {
+  try {
+    if (!DHT || !DHT.readDirIndex) return [];
+    const list = await DHT.readDirIndex(true);
+    const rows = Array.isArray(list) ? list : [];
+    const out = [];
+    rows.forEach((row) => {
+      const n = typeof row === 'string' ? row : row && row.n;
+      if (!n || n === state.me.name) return;
+      if (n === needle || n.includes(needle) || needle.includes(n)) out.push(n);
+    });
+    return [...new Set(out)].slice(0, 8);
+  } catch (error) { return []; }
+}
+
 async function findUser() {
   const raw = $('#search-input').value;
   const name = normalizeName(raw);
@@ -3048,21 +3167,35 @@ async function findUser() {
   box.hidden = false;
   box.innerHTML = '<p class="hint">Aranıyor…</p>';
 
-  // Kayıt defteri: kişi uygulamayı açık tutmasa da adı bulunur.
-  let jwk = await findAccount(name, 1);
-  if (!jwk && DHT && DHT.refreshDir) { try { await DHT.refreshDir(); } catch (error) { /* yok */ } jwk = await findAccount(name, 1); }
-  if (!jwk) jwk = await friendJwk(name, true);
+  // 1) Taşıyıcıdaki ad kaydı (kasa): kişi uygulamayı kapatsa da adı bulunur.
+  let jwk = await friendJwk(name, true);
+  if (!jwk) jwk = await findAccount(name, 1);
+  if (!jwk) jwk = await askKeyDirect(name);
   if (!jwk) {
-    // Kişi yeni kayıt olmuş olabilir: birkaç saniye kısa aralıklarla ara.
-    for (let i = 0; i < 2 && !jwk; i++) {
+    // 2) Kişi yeni kayıt olmuş ya da yeni açmış olabilir: kısa aralıklarla ara.
+    for (let i = 0; i < 3 && !jwk; i++) {
       await new Promise((done) => setTimeout(done, 1200));
       jwk = await findAccount(name, 1);
+      if (!jwk) jwk = await askKeyDirect(name);
     }
   }
+  if (jwk) rememberFriendPub(name, jwk);
   if (!jwk) {
-    box.innerHTML = DHT && DHT.down
-      ? `<p class="hint">“${name}” şu an bulunamadı. Taşıyıcı sunucu kapalı; kişi uygulamayı açık tutuyorsa tekrar dene.</p>`
-      : `<p class="hint">“${name}” bulunamadı. Kişi en az bir kez giriş yapmış olmalı.</p>`;
+    // Kişi henüz taşıyıcıya kaydolmamış olabilir. Bilinen adlardan benzerlerini öner.
+    let names = [];
+    try { names = await knownNames(name); } catch (error) { names = []; }
+    const hint = DHT && DHT.down
+      ? `“${name}” şu an bulunamadı. Taşıyıcı sunucu kapalı; kişi uygulamayı açık tutuyorsa tekrar dene.`
+      : `“${name}” bulunamadı. Kişi en az bir kez giriş yapmış olmalı.`;
+    box.innerHTML = `<p class="hint">${hint}</p>` + (names.length
+      ? `<div class="known-list">` + names.map((n) => `<button class="known-chip add-known" type="button" data-name="${n}">${n}</button>`).join('') + `</div>`
+      : '');
+    box.querySelectorAll('.add-known').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        $('#search-input').value = btn.dataset.name || '';
+        findUser().catch(() => {});
+      });
+    });
     return;
   }
   const profile = friendProfile(name);
@@ -7181,6 +7314,8 @@ async function checkWebUpdate() {
 window.onKankaForeground = () => {
   state.appBackground = false;
   if (state.me && state.me.name) {
+    startNativeWatch();
+    registerPushNow().catch(() => {});
     heartbeat();
     refreshPresence();
     pollRelay(false).catch(() => {});
@@ -7197,7 +7332,26 @@ window.onKankaBackground = () => {
   setAway(true);
   clearFeedMedia();
   releaseCameras();
+  // Telefonu kilitleyince/gidince arka plan servisi çalışmaya devam eder;
+  // gelen mesajlar aşağıdaki döngüyle alınır ve bildirim olur.
+  setTimeout(() => { if (!document.hidden) pollRelay(false).catch(() => {}); }, 1500);
 };
+/* APK bildirim adresini (FCM token) sayfaya verir: taşıyıcıya kaydedilir. */
+window.setNativePush = (token) => {
+  try {
+    if (token) {
+      localStorage.setItem('kanka.push.token', String(token));
+      localStorage.removeItem('kanka.push.registered.' + ((state.me && state.me.name) || ''));
+    }
+  } catch (error) { /* yok */ }
+  registerPushNow(true).catch(() => {});
+};
+window.setNativeName = (name) => {
+  if (name && window.Android && window.Android.rememberName && (!state.me || !state.me.name)) {
+    try { window.Android.rememberName(name); } catch (error) { /* yok */ }
+  }
+};
+
 
 /* APK paylaş menüsünden paylaşılan video linki geldi. */
 window.onKankaShare = (link) => {
@@ -7250,6 +7404,8 @@ function startApp() {
   setInterval(() => { flushOutbox().catch(() => {}); }, 8000);
   initPush().catch(() => {});
   startNativeWatch();
+  registerPushNow(true).catch(() => {});
+  peerWatchdog();
   startPeer();
 
   if ('serviceWorker' in navigator) {
