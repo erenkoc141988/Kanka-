@@ -2342,6 +2342,7 @@ async function pollRelay(wait = false) {
 }
 
 /* Eş ağı döngüsü: kısa bekleme, saygılı aralık (istek sınırı yok ama boşuna yük yok). */
+let relayLoopRunning = false;
 async function relayLoop() {
   if (relayLoopRunning) return;
   relayLoopRunning = true;
