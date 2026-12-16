@@ -2534,11 +2534,16 @@ function nameTaken() {
   try { state.peer.destroy(); } catch (error) { /* yok */ }
   state.peer = null;
 
-  $('#app').hidden = true;
-  $('#login').hidden = false;
-  $('#login-hint').textContent =
-    'Bu kullanıcı adı şu an başka bir cihazda açık. Başka bir ad seçin.';
-  $('#name-input').focus();
+  // Ad yalnızca yeni kayıt formunda değiştirilir. Kayıtlı kimlikle açılışta
+  // girişe geri düşme; aynı ad başka oturumda da olsa uygulama açık kalır.
+  const onLogin = !$('#login').hidden;
+  if (onLogin) {
+    $('#login-hint').textContent =
+      'Bu kullanıcı adı şu an başka bir cihazda açık. Başka bir ad seçin.';
+    $('#name-input').focus();
+    return;
+  }
+  toast('Bu ad şu an başka bir cihazda açık. Bağlantı bekleniyor.');
 }
 
 /* Bağlantı kur. Karşı taraf çevrimdışıysa hata verir. */
