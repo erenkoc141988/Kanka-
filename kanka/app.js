@@ -2256,6 +2256,16 @@ async function registerPushNow(force = false) {
   }
 }
 
+/* Arkadaşlık isteği bildirimi (kilit ekranında görünür). */
+function notifyRequest(friend) {
+  try {
+    if (!window.Android || !window.Android.notify) return;
+    if (isForeground()) return;
+    const profile = friendProfile(friend);
+    window.Android.notify((profile && profile.alias) || friend, 'Arkadaşlık isteği');
+  } catch (error) { /* yok */ }
+}
+
 /* APK arka plandayken gelen mesajı sistem bildirimi yap (kilit ekranında görünür). */
 function notifyNative(friend, body) {
   try {
@@ -2778,7 +2788,14 @@ function handleData(conn, data) {
     const from = normalizeName(data.from || '');
     if (from && from !== state.me.name) markOnline(from);
     decryptPayload(data)
-      .then((payload) => { if (payload) applyIncoming(payload); })
+      .then((payload) => {
+        if (!payload) return;
+        if (from && from !== state.me.name && !isFriend(from) && payload.kind === 'msg') {
+          // Arkadaş olmayan biri yazdı: mesajı gösterme, uygulamada isteği göster.
+          showRequest(from);
+        }
+        if (payload.from === from) applyIncoming(payload);
+      })
       .catch(() => {});
     flushOutbox(from).catch(() => {});
     return;
@@ -2977,7 +2994,12 @@ async function applyIncoming(data) {
 
     case 'friend-request':
       setFriendProfile(from, data);
-      if (!isFriend(from) && from !== state.me.name) showRequest(from);
+      if (!isFriend(from) && from !== state.me.name) {
+        // İstek gelince kişi listeye eklenir: sohbeti hemen açılabilir.
+        addFriend(from);
+        showRequest(from);
+        notifyRequest(from);
+      }
       break;
 
     case 'friend-accept':
@@ -3227,9 +3249,15 @@ async function findUser() {
     const button = event.currentTarget;
     button.disabled = true;
     const queued = await relaySend(name, { kind: 'friend-request', ...myProfile() }, undefined, true);
+    if (queued) addFriend(name);
     toast(queued ? 'İstek gönderildi' : 'İstek gönderilemedi');
     button.textContent = queued ? 'Gönderildi' : 'Tekrar dene';
     button.disabled = queued;
+    if (queued) {
+      state.request = null;
+      $('#request-modal').hidden = true;
+      startChat(name);
+    }
   });
 }
 
