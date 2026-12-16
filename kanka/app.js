@@ -162,6 +162,45 @@ function unhideChat(friend) {
   toast('Gizlilik kaldırıldı');
 }
 
+/* Sohbeti ve içindeki tüm medyayı bu cihazdan sil. */
+async function deleteChat(friend) {
+  if (!friend) return;
+  const list = loadMsgs(friend);
+  const mediaIds = list.filter((m) => m.media).map((m) => m.id);
+  try { localStorage.removeItem(msgsKey(friend)); } catch (error) { /* yok */ }
+  state.msgs[friend] = [];
+  for (const id of mediaIds) {
+    await storeDel('media', id);
+    await storeDel('parts', id);
+  }
+  try {
+    const out = await storeAll('outbox');
+    for (const item of out) {
+      if (item && item.friend === friend) await storeDel('outbox', item.id);
+    }
+  } catch (error) { /* yok */ }
+  if (isHidden(friend)) {
+    state.hidden = state.hidden.filter((f) => f !== friend);
+    saveHidden();
+    if (state.hidden.length === 0) state.hiddenOpen = false;
+  }
+  const open = state.peerName === friend;
+  closeChatMenu();
+  closeMsgMenu();
+  if (open) {
+    cancelReply();
+    if (state.editing && state.editing.friend === friend) cancelEdit();
+    clearFeedMedia();
+    state.peerName = null;
+    $('#convo').hidden = true;
+    $('#empty').hidden = false;
+    $('#search-input').value = '';
+    syncChatMode();
+  }
+  renderPeers();
+  toast('Sohbet silindi');
+}
+
 function pinHash(pin) {
   return sha256Hex(`kanka-pin|${state.me.name}|${pin}`);
 }
@@ -184,6 +223,11 @@ function openChatMenu(friend) {
   $('#chat-menu-sub').textContent = `${friend} · sohbet`;
   $('#chat-fav').textContent = isFav(friend) ? '★ Favoriden çıkar' : '☆ Favoriye al';
   $('#chat-hide').textContent = isHidden(friend) ? 'Gizliliği kaldır' : 'Sohbeti gizle';
+  const delBtn = $('#chat-delete');
+  if (delBtn) {
+    delBtn.textContent = 'Sohbeti sil';
+    delBtn.dataset.confirm = '';
+  }
   $('#chat-menu').hidden = false;
 }
 function closeChatMenu() {
@@ -2110,19 +2154,19 @@ function startChat(friend) {
   $('#convo').hidden = false;
   syncChatMode();
 
+  // Önce sohbet sekmesini ve dar ekran yerleşimini aç ki mesajlar ölçülebilsin.
+  $$('.tab').forEach((t) => t.classList.toggle('active', t.dataset.panel === 'chat'));
+  $$('.panel').forEach((p) => p.classList.toggle('active', p.dataset.panel === 'chat'));
+  if (window.matchMedia('(max-width: 900px)').matches) {
+    $('#app').classList.remove('list-open');
+  }
+
   renderChatHeader();
 
   renderPeers();
   renderMessages(friend);
   renderDocs(friend);
   renderPerms(friend);
-
-  if (window.matchMedia('(max-width: 900px)').matches) {
-    $('#app').classList.remove('list-open');
-  }
-
-  $$('.tab').forEach((t) => t.classList.toggle('active', t.dataset.panel === 'chat'));
-  $$('.panel').forEach((p) => p.classList.toggle('active', p.dataset.panel === 'chat'));
   markChatRead(friend);
 }
 
@@ -2488,7 +2532,20 @@ function renderMessages(friend) {
     drawCloud(cloud);
     watchCloud(cloud);
   });
-  box.scrollTop = box.scrollHeight;
+
+  // Her zaman en alta in; yeni mesaj, medya veya yazı tipi yüklemesi yüksekliği değiştirirse de takip et.
+  const stickBottom = () => {
+    box.scrollTop = box.scrollHeight;
+    box.dataset.stick = '1';
+  };
+  stickBottom();
+  requestAnimationFrame(stickBottom);
+  setTimeout(() => { if (box.dataset.stick === '1') stickBottom(); }, 120);
+  setTimeout(() => { if (box.dataset.stick === '1') stickBottom(); }, 400);
+  box.querySelectorAll('img, video').forEach((media) => {
+    media.addEventListener('load', () => { if (box.dataset.stick === '1') stickBottom(); });
+    media.addEventListener('loadedmetadata', () => { if (box.dataset.stick === '1') stickBottom(); });
+  });
   markChatRead(friend);
 }
 
@@ -5293,7 +5350,14 @@ function bindAppEvents() {
       } else {
         clearFeedMedia();
       }
-      if (panel === 'chat' && state.peerName) markChatRead(state.peerName);
+      if (panel === 'chat' && state.peerName) {
+        markChatRead(state.peerName);
+        const box = $('#messages');
+        if (box) {
+          box.dataset.stick = '1';
+          box.scrollTop = box.scrollHeight;
+        }
+      }
     });
   });
 
@@ -5425,9 +5489,30 @@ function bindAppEvents() {
       askHideChat(friend);
     }
   });
+  $('#chat-delete').addEventListener('click', () => {
+    const friend = state.chatMenu;
+    if (!friend) return;
+    const btn = $('#chat-delete');
+    if (btn.dataset.confirm !== '1') {
+      // Yanlışlıkla silmemek için ikinci bir dokunuş iste.
+      btn.dataset.confirm = '1';
+      btn.textContent = 'Emin misin? Sohbeti sil';
+      return;
+    }
+    btn.dataset.confirm = '';
+    deleteChat(friend);
+  });
   $('#chat-cancel').addEventListener('click', closeChatMenu);
   $('#chat-menu').addEventListener('click', (event) => {
     if (event.target === event.currentTarget) closeChatMenu();
+  });
+  $('#chat-menu-btn').addEventListener('click', () => {
+    if (state.peerName) openChatMenu(state.peerName);
+  });
+  $('#messages').addEventListener('scroll', () => {
+    const b = $('#messages');
+    const near = b.scrollHeight - b.scrollTop - b.clientHeight < 80;
+    b.dataset.stick = near ? '1' : '0';
   });
 
   $('#hidden-btn').addEventListener('click', askShowHidden);
