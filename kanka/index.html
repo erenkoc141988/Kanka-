@@ -248,15 +248,22 @@
           <button class="btn ghost" id="reply-cancel" type="button">Vazgeç</button>
         </div>
         <form class="composer" id="composer">
-          <button class="btn ghost icon media-btn" id="media-attach" type="button" title="Ekle" aria-label="Ekle" aria-haspopup="menu" aria-expanded="false">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5 12.2 19.3a4.3 4.3 0 0 1-6-6l8-8a2.9 2.9 0 0 1 4.1 4.1l-8 8a1.5 1.5 0 0 1-2.1-2.1l7.4-7.4"/></svg>
+          <div class="composer-pill">
+            <button class="btn ghost icon media-btn" id="media-attach" type="button" title="Dosya ekle" aria-label="Dosya ekle">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5 12.2 19.3a4.3 4.3 0 0 1-6-6l8-8a2.9 2.9 0 0 1 4.1 4.1l-8 8a1.5 1.5 0 0 1-2.1-2.1l7.4-7.4"/></svg>
+            </button>
+            <input id="msg-input" type="text" placeholder="Mesaj" autocomplete="off">
+            <button class="btn ghost icon media-btn" id="media-camera" type="button" title="Kamera" aria-label="Kamera" aria-haspopup="menu" aria-expanded="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5h3l1.4-2h7.2L17 8.5h3a1 1 0 0 1 1 1V18a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9.5a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13.5" r="3.2"/></svg>
+            </button>
+          </div>
+          <button class="btn primary mic-btn" type="submit" id="send-btn" title="Sesli mesaj" aria-label="Gönder">
+            <span id="send-label">Gönder</span>
+            <svg class="mic-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg>
           </button>
-          <input id="msg-input" type="text" placeholder="Mesaj yaz…" autocomplete="off">
-          <button class="btn primary" type="submit" id="send-btn">Gönder</button>
-          <div class="attach-menu" id="attach-menu" role="menu" hidden>
-            <button class="attach-item" id="media-photo" type="button" role="menuitem">📷 Fotoğraf</button>
-            <button class="attach-item" id="media-video" type="button" role="menuitem">🎥 Video</button>
-            <button class="attach-item" id="media-voice" type="button" role="menuitem">🎤 Sesli mesaj</button>
+          <div class="attach-menu cam-menu" id="cam-menu" role="menu" hidden>
+            <button class="attach-item" id="cam-photo" type="button" role="menuitem">📷 Fotoğraf çek</button>
+            <button class="attach-item" id="cam-video" type="button" role="menuitem">🎥 Video çek</button>
           </div>
         </form>
         <div class="composer rec-bar" id="rec-bar" hidden>
@@ -266,7 +273,8 @@
           <button class="btn primary" id="rec-send" type="button">Gönder</button>
           <button class="btn ghost" id="rec-cancel" type="button">İptal</button>
         </div>
-        <input type="file" id="photo-file" accept="image/*" hidden>
+        <input type="file" id="cam-photo-file" accept="image/*" capture="environment" hidden>
+        <input type="file" id="attach-file" accept="image/*,video/*" multiple hidden>
       </section>
 
       <section class="panel" data-panel="feed">

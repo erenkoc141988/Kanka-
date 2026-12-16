@@ -850,21 +850,50 @@ button {
 }
 .composer {
   display: flex;
-  gap: 10px;
-  padding: 14px 20px;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
   border-top: 1px solid var(--border);
   background: var(--surface);
 }
-.composer input {
+.composer-pill {
   flex: 1;
   min-width: 0;
-  padding: 12px 15px;
-  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 5px;
+  border-radius: 24px;
   border: 1px solid var(--border);
   background: var(--surface-2);
-  outline: none;
 }
-.composer input:focus { border-color: var(--accent); background: var(--surface); }
+.composer-pill:focus-within { border-color: var(--accent); background: var(--surface); }
+.composer-pill input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 6px;
+  border: none;
+  background: transparent;
+  outline: none;
+  font: inherit;
+  color: inherit;
+}
+.composer-pill input:focus { background: transparent; }
+.composer .media-btn { width: 38px; height: 38px; border-radius: 50%; padding: 0; }
+.mic-btn {
+  flex: none;
+  min-width: 46px;
+  height: 46px;
+  padding: 0 12px;
+  border-radius: 24px;
+  display: grid;
+  place-items: center;
+}
+.mic-btn .mic-ico { width: 22px; height: 22px; }
+.mic-btn #send-label { display: none; font-size: 13.5px; font-weight: 700; white-space: nowrap; }
+.composer.has-text .mic-btn #send-label { display: inline; }
+.composer.has-text .mic-btn .mic-ico { display: none; }
+.composer .cam-menu { left: auto; right: 70px; }
 
 /* belgeler */
 .docs {
@@ -2086,6 +2115,7 @@ button {
   .msg-avatar { width: 28px; height: 28px; flex-basis: 28px; font-size: 11px; }
   .composer { padding: 12px; gap: 8px; }
   .attach-menu { left: 12px; }
+  .composer .cam-menu { left: auto; right: 12px; }
   .video-grid { grid-template-columns: 1fr; grid-template-rows: 1fr; gap: 8px; }
   .video-grid[data-count="2"] { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
   .video-grid[data-count="3"] { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr 1fr; }

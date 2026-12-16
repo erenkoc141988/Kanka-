@@ -2532,7 +2532,8 @@ function startEdit(friend, id) {
   const input = $('#msg-input');
   input.value = item.body;
   $('#edit-bar').hidden = false;
-  $('#send-btn').textContent = 'Kaydet';
+  $('#send-label').textContent = 'Kaydet';
+  syncSendMode();
   input.focus();
 }
 
@@ -2540,8 +2541,9 @@ function cancelEdit() {
   if (!state.editing) return;
   state.editing = null;
   $('#edit-bar').hidden = true;
-  $('#send-btn').textContent = 'Gönder';
+  $('#send-label').textContent = 'Gönder';
   $('#msg-input').value = '';
+  syncSendMode();
 }
 
 async function saveEdit(text) {
@@ -2549,7 +2551,8 @@ async function saveEdit(text) {
   if (!edit) return;
   state.editing = null;
   $('#edit-bar').hidden = true;
-  $('#send-btn').textContent = 'Gönder';
+  $('#send-label').textContent = 'Gönder';
+  syncSendMode();
   const list = loadMsgs(edit.friend);
   const item = list.find((m) => m.id === edit.id && m.from === state.me.name);
   if (!item) return;
@@ -2738,6 +2741,100 @@ async function sendMediaParts(friend, mid, envelope) {
     try { conn.close(); } catch (error) { /* yok */ }
   }
   return { ok: !waiting, parts };
+}
+
+/* Alt taraftaki gönder/mikrofon düğmesi: yazı varsa "Gönder", boşsa mikrofon. */
+function syncSendMode() {
+  const composer = $('#composer');
+  const input = $('#msg-input');
+  if (!composer || !input) return;
+  const has = Boolean(input.value.trim()) || Boolean(state.editing);
+  composer.classList.toggle('has-text', has);
+  const btn = $('#send-btn');
+  if (btn) {
+    btn.title = has ? 'Gönder' : 'Sesli mesaj';
+    btn.setAttribute('aria-label', has ? 'Gönder' : 'Sesli mesaj kaydet');
+  }
+}
+
+function closeCamMenu() {
+  const menu = $('#cam-menu');
+  if (menu) menu.hidden = true;
+  const btn = $('#media-camera');
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+
+/* Ataçla seçilen dosyalar: resim küçültülür, video olduğu gibi gönderilir. */
+async function sendAttachFiles(files) {
+  if (!state.peerName) {
+    toast('Önce bir sohbet seç');
+    return;
+  }
+  let skipped = 0;
+  for (const file of files) {
+    const type = String(file.type || '');
+    if (type.startsWith('image/')) {
+      await sendPhoto(file);
+    } else if (type.startsWith('video/')) {
+      await sendVideoFile(file);
+    } else {
+      skipped++;
+    }
+  }
+  if (skipped) toast('Sadece fotoğraf veya video eklenebilir');
+}
+
+/* Dosyadan video gönder: en fazla 8 MB. */
+const MAX_VIDEO_FILE = 8000000;
+
+function videoFileDuration(file) {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const el = document.createElement('video');
+    const done = (value) => {
+      URL.revokeObjectURL(url);
+      resolve(value);
+    };
+    el.preload = 'metadata';
+    el.onloadedmetadata = () => {
+      const d = Math.round(Number(el.duration));
+      done(Number.isFinite(d) && d > 0 ? d : 0);
+    };
+    el.onerror = () => done(0);
+    el.src = url;
+  });
+}
+
+async function sendVideoFile(file) {
+  const friend = state.peerName;
+  if (!friend || !file) return;
+  if (!String(file.type || '').startsWith('video/')) {
+    toast('Sadece video seç');
+    return;
+  }
+  if (file.size > MAX_VIDEO_FILE) {
+    toast('Video çok büyük (en fazla 8 MB)');
+    return;
+  }
+  let data;
+  let dur = 0;
+  try {
+    dur = await videoFileDuration(file);
+    data = await blobToDataUrl(file);
+  } catch (error) {
+    toast('Video açılamadı');
+    return;
+  }
+  const mime = String(file.type || 'video/mp4').split(';')[0].trim() || 'video/mp4';
+  toast('Video gönderiliyor…');
+  await sendMedia(friend, {
+    id: crypto.randomUUID(),
+    ts: Date.now(),
+    mime,
+    dur,
+    data,
+    meta: { kind: 'video', mime, dur },
+  }, dur ? `🎥 Video (${secs(dur)})` : '🎥 Video');
 }
 
 /* Resmi küçült ve sıkıştır: en fazla 1280 piksel, JPEG. */
@@ -5050,10 +5147,18 @@ function bindAppEvents() {
       saveEdit(text);
       return;
     }
+    syncSendMode();
     const reply = state.reply;
     cancelReply();
     sendMessage(text, reply);
   });
+  $('#msg-input').addEventListener('input', syncSendMode);
+  $('#send-btn').addEventListener('click', (event) => {
+    if ($('#composer').classList.contains('has-text')) return;
+    event.preventDefault();
+    toggleVoice();
+  });
+  syncSendMode();
 
   // mesaj işlemleri, sohbet menüsü, PIN ve gizli sohbetler
   $('#msg-reply').addEventListener('click', () => {
@@ -5164,43 +5269,46 @@ function bindAppEvents() {
   $('#pin-modal').addEventListener('click', (event) => {
     if (event.target === event.currentTarget) closePin();
   });
-  const attachMenu = $('#attach-menu');
-  const closeAttach = () => {
-    attachMenu.hidden = true;
-    $('#media-attach').setAttribute('aria-expanded', 'false');
-  };
+  // ataç: dosyadan fotoğraf/video seç; kamera: çek veya kaydet; mikrofon: sesli mesaj.
   $('#media-attach').addEventListener('click', () => {
-    const open = attachMenu.hidden;
-    attachMenu.hidden = !open;
-    $('#media-attach').setAttribute('aria-expanded', String(open));
+    closeCamMenu();
+    $('#attach-file').click();
   });
-  document.addEventListener('click', (event) => {
-    if (attachMenu.hidden) return;
-    if (event.target.closest('#media-attach') || attachMenu.contains(event.target)) return;
-    closeAttach();
+  $('#attach-file').addEventListener('change', (event) => {
+    const files = [...(event.target.files || [])];
+    event.target.value = '';
+    if (files.length) sendAttachFiles(files);
   });
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') closeAttach();
+  $('#media-camera').addEventListener('click', () => {
+    const menu = $('#cam-menu');
+    const open = menu.hidden;
+    menu.hidden = !open;
+    $('#media-camera').setAttribute('aria-expanded', String(open));
   });
-  $('#media-photo').addEventListener('click', () => {
-    closeAttach();
-    $('#photo-file').click();
+  $('#cam-photo').addEventListener('click', () => {
+    closeCamMenu();
+    $('#cam-photo-file').click();
   });
-  $('#photo-file').addEventListener('change', (event) => {
+  $('#cam-photo-file').addEventListener('change', (event) => {
     const file = event.target.files && event.target.files[0];
     event.target.value = '';
     if (file) sendPhoto(file);
   });
-  $('#media-voice').addEventListener('click', () => {
-    closeAttach();
-    toggleVoice();
+  $('#cam-video').addEventListener('click', () => {
+    closeCamMenu();
+    openVideoRecorder();
+  });
+  document.addEventListener('click', (event) => {
+    const menu = $('#cam-menu');
+    if (menu.hidden) return;
+    if (event.target.closest('#media-camera') || menu.contains(event.target)) return;
+    closeCamMenu();
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeCamMenu();
   });
   $('#rec-send').addEventListener('click', () => stopVoice(true));
   $('#rec-cancel').addEventListener('click', () => stopVoice(false));
-  $('#media-video').addEventListener('click', () => {
-    closeAttach();
-    openVideoRecorder();
-  });
   $('#vrec-start').addEventListener('click', startVideoRecording);
   $('#vrec-stop').addEventListener('click', () => stopVideoRecording(true));
   $('#vrec-cancel').addEventListener('click', cancelVideoRecorder);
