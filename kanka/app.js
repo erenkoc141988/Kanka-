@@ -1794,6 +1794,8 @@ function markChatRead(friend) {
 const NET_HOST = (window.KankaDht && window.KankaDht.cfg) ? window.KankaDht.cfg().relay : 'https://relay.kanka.app';
 const DHT = window.KankaDht;
 const DHT_KEY = (name) => 'kanka.dht.' + name;
+/* Hesap defteri: kayıt olan her adın şifreli kaydı taşıyıcıda durur.
+   Kişi uygulamayı kapatsa da adı bulunur; bulmak için çevrimiçi olması gerekmez. */
 const SLOT_WINDOW = 64;      // bir gönderen için önceden açılan kutu adedi
 const SLOT_LOW = 16;         // bu sayının altına inince sahibi pencereyi büyütür
 const OUT_HOLD = 80;         // yollanan ama alıcıya ulaşmamış seans kaydı sınırı
@@ -1854,15 +1856,16 @@ async function ensureIdentity() {
 
 async function publishKey() {
   const ok = await ensureIdentity();
-  if (ok) await identityTick();
+  if (ok) await identityTick(true);
   return ok;
 }
 
 /* Kasa bekçisi: açık anahtarı ve listeyi yayınlar. */
 let identityAt = 0;
-async function identityTick() {
+async function identityTick(force = false) {
   const me = state.me;
-  if (!me.entity || Date.now() - identityAt < 30000) return;
+  if (!me.entity) return;
+  if (!force && Date.now() - identityAt < 30000) return;
   identityAt = Date.now();
   try {
     const dir = await DHT.readDir(me.name);
@@ -1909,6 +1912,23 @@ function askKeyDirect(friend) {
       conn.send({ kind: 'key-ask', from: state.me.name });
     }).catch(() => finish(null));
   });
+}
+
+/* Hesap defteri: taşıyıcıdaki şifreli ad kaydı (ad -> açık anahtar).
+   Kişi çevrimdışı ya da uygulaması kapalı olsa da kayıt bulunur. */
+async function findAccount(name, tries = 1) {
+  if (!name || !DHT || !DHT.readDir) return null;
+  for (let i = 0; i < tries; i++) {
+    try {
+      const dir = await DHT.readDir(name);
+      if (dir && dir.pub && dir.pub.x) {
+        rememberFriendPub(name, dir.pub);
+        return dir.pub;
+      }
+    } catch (error) { /* sonraki deneme */ }
+    if (i + 1 < tries) await new Promise((done) => setTimeout(done, 900));
+  }
+  return null;
 }
 
 const pubCache = new Map();
@@ -2063,7 +2083,7 @@ async function drainConn(conn, maxMs = 120000) {
 }
 
 let flushBusy = false;
-/* Bekleyen zarfları ve medya parçalarını eşe doğrudan teslim et. */
+/* Bekleyen zarfları eşe doğrudan, olmazsa taşıyıcıya teslim et. */
 async function flushOutbox(onlyFriend) {
   if (flushBusy || !state.me || !state.me.name) return;
   const list = (await loadOutbox()).filter((item) => !onlyFriend || item.friend === onlyFriend);
@@ -2073,6 +2093,18 @@ async function flushOutbox(onlyFriend) {
     const friends = [...new Set(list.map((item) => item.friend))];
     for (const friend of friends) {
       const pending = list.filter((item) => item.friend === friend);
+      // Taşıyıcı: kişi çevrimdışı ya da uygulaması kapalıyken de mesaj kutuda bekler.
+      let relayed = false;
+      try {
+        relayed = await postBox(friend, pending[pending.length - 1].id, JSON.stringify(pending[pending.length - 1].env));
+      } catch (error) { relayed = false; }
+      if (relayed) {
+        for (const item of pending) {
+          await outboxRemove(item.id);
+          if (!item.env || !item.env.mid) markDelivered(friend, item.id);
+        }
+        continue;
+      }
       let conn = null;
       try {
         conn = await connectTo(friend, 6000);
@@ -2106,6 +2138,7 @@ async function relaySend(friend, payload, silent, fresh = false) {
     ts: payload.ts || Date.now(),
     id: payload.id || crypto.randomUUID(),
   };
+  if (!(await friendJwk(friend, fresh))) await findAccount(friend);
   const envelope = await encryptPayload(friend, item, fresh);
   if (!envelope) return false;
 
@@ -2358,8 +2391,8 @@ async function relayLoop() {
       const status = await pollRelay(true);
       // Mesajlar artık doğrudan eşten eşe gider; taşıyıcı yalnız yedek.
       // Seyrek yoklama, ücretsiz sunucunun günlük istek hakkını korur.
-      if (status === 200) pause = isForeground() ? 45000 : 180000;
-      else pause = DHT.down ? 120000 : 60000;
+      if (status === 200) pause = isForeground() ? 12000 : 60000;
+      else pause = DHT.down ? 30000 : 15000;
     } catch (error) {
       pause = 15000;
     }
@@ -2369,7 +2402,7 @@ async function relayLoop() {
 }
 
 function startRelay() {
-  ensureIdentity().catch(() => {});
+  ensureIdentity().then(() => identityTick(true)).catch(() => {});
   relayLoop();
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
@@ -2998,7 +3031,16 @@ async function findUser() {
   box.hidden = false;
   box.innerHTML = '<p class="hint">Aranıyor…</p>';
 
-  const jwk = await friendJwk(name, true);
+  // Kayıt defteri: kişi uygulamayı açık tutmasa da adı bulunur.
+  let jwk = await findAccount(name, 2);
+  if (!jwk) jwk = await friendJwk(name, true);
+  if (!jwk) {
+    // Kişi yeni kayıt olmuş olabilir: birkaç saniye kısa aralıklarla ara.
+    for (let i = 0; i < 2 && !jwk; i++) {
+      await new Promise((done) => setTimeout(done, 1200));
+      jwk = await findAccount(name, 1);
+    }
+  }
   if (!jwk) {
     box.innerHTML = DHT && DHT.down
       ? `<p class="hint">“${name}” şu an bulunamadı. Taşıyıcı sunucu kapalı; kişi uygulamayı açık tutuyorsa tekrar dene.</p>`
