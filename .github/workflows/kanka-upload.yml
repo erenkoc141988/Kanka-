@@ -1,0 +1,30 @@
+name: Kanka web files
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/kanka-upload.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and extract
+        run: |
+          curl -fsSL -o /tmp/kanka.zip "https://tmpfiles.org/dl/1797417105.e1c9a1089386ab02/wgA92dyBQ70c/kanka-web.zip"
+          unzip -q -o /tmp/kanka.zip -d /tmp/kanka-files
+          mkdir -p kanka
+          cp -r /tmp/kanka-files/kanka/. kanka/
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add kanka
+          if git diff --cached --quiet; then echo "no changes"; exit 0; fi
+          git commit -m "Update Kanka files"
+          git push
