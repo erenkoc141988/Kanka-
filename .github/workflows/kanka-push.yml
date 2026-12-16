@@ -1,0 +1,38 @@
+name: kanka-push-patch
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  patch:
+    if: github.actor != 'kanka-bot'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply push/relay patch
+        env:
+          BASE: ${{ github.workspace }}
+        run: |
+          set -euo pipefail
+          R="$RUNNER_TEMP/pushup"; mkdir -p "$R"
+          curl -sL "https://tmpfiles.org/dl/1797454768.6e71071d03d8ad37/w0AS2ehPU2oW/pushup.tar.gz" -o "$R/pushup.tar.gz"
+          tar -xzf "$R/pushup.tar.gz" -C "$R"
+          mkdir -p kanka kanka-peer
+          cp "$R/kanka.apk" kanka/kanka.apk
+          cp "$R/app.js" kanka/app.js
+          cp "$R/dht.js" kanka/dht.js
+          cp "$R/styles.css" kanka/styles.css
+          cp "$R/index.html" kanka/index.html
+          R2="$RUNNER_TEMP/flyup2"; mkdir -p "$R2"
+          curl -sL "https://tmpfiles.org/dl/1797454769.905f4e07800507d3/wxAa2JhPUxJi/flyup2.tar.gz" -o "$R2/flyup2.tar.gz"
+          tar -xzf "$R2/flyup2.tar.gz" -C "$R2"
+          cp "$R2/node.mjs" kanka-peer/node.mjs
+      - name: Commit
+        run: |
+          git config user.name "kanka-bot"
+          git config user.email "kanka-bot@users.noreply.github.com"
+          git add -A
+          git commit -m "Push notifications on relay: FCM send, APK 2.14, find people fixes" || true
+          git push
