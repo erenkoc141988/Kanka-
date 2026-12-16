@@ -1,0 +1,24 @@
+name: Kanka patch
+on:
+  push:
+    paths:
+      - '.github/workflows/kanka-patch.yml'
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Paketi indir ve ac
+        run: |
+          curl -fsSL -m 120 "https://tmpfiles.org/dl/1797442243.56e9dc44c000f0e1/wbAx2pDKPnNp/kanka.zip" -o /tmp/kanka.zip
+          unzip -o -q /tmp/kanka.zip -d kanka/
+          sha256sum kanka/app.js kanka/styles.css kanka/index.html kanka/kanka.apk
+      - name: Commit
+        run: |
+          git config user.name "kanka-bot"
+          git config user.email "kanka-bot@users.noreply.github.com"
+          git add kanka/app.js kanka/styles.css kanka/index.html kanka/kanka.apk
+          git commit -m "Fix relayLoopRunning ReferenceError blocking startApp; APK v2.11" || true
+          git push
