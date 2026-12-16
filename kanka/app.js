@@ -538,8 +538,7 @@ function renderMe() {
 function shareProfile(friend) {
   const profile = myProfile();
   if (!profile.alias && !profile.photo) return;
-  relaySend(friend, { kind: 'profile', ...profile });
-  sendTo(friend, { kind: 'profile', from: state.me.name, ...profile }).catch(() => {});
+  relaySend(friend, { kind: 'profile', ...profile }, true);
 }
 function shareProfileAll() {
   state.friends.forEach((friend) => shareProfile(friend));
@@ -766,7 +765,10 @@ async function decryptPayload(envelope) {
   if (!envelope || !envelope.pub || !envelope.from) return null;
   const key = await pairKey(envelope.from, envelope.pub);
   const raw = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(envelope.iv) }, key, unb64(envelope.ct));
-  return JSON.parse(new TextDecoder().decode(raw));
+  const payload = JSON.parse(new TextDecoder().decode(raw));
+  // Açılan zarfın sahibi doğrulandı: açık anahtarını cihazda sakla.
+  rememberFriendPub(envelope.from, envelope.pub);
+  return payload;
 }
 
 /* Ağ isteği sonsuza kadar beklemesin: düğme kilitli kalmasın. */
@@ -984,12 +986,33 @@ function askKeyDirect(friend) {
 }
 
 const pubCache = new Map();
+const pubStoreKey = () => `kanka.friendpubs.${(state.me && state.me.name) || ''}`;
+function savedFriendPub(friend) {
+  try {
+    const all = JSON.parse(localStorage.getItem(pubStoreKey()) || '{}');
+    return all && all[friend] && all[friend].x ? all[friend] : null;
+  } catch (error) { return null; }
+}
+/* Eşin açık anahtarını cihazda sakla: taşıyıcı sunucu kapalıyken de şifreli zarf kurulur. */
+function rememberFriendPub(friend, pub) {
+  if (!friend || !pub || !pub.x || !pub.y) return;
+  pubCache.set(friend, pub);
+  try {
+    const all = JSON.parse(localStorage.getItem(pubStoreKey()) || '{}');
+    const old = all[friend];
+    if (old && old.x === pub.x && old.y === pub.y) return;
+    all[friend] = pub;
+    localStorage.setItem(pubStoreKey(), JSON.stringify(all));
+  } catch (error) { /* yok */ }
+}
 async function friendJwk(friend, fresh = false) {
   if (pubCache.has(friend) && !fresh) return pubCache.get(friend);
+  const saved = savedFriendPub(friend);
+  if (saved && !fresh) { pubCache.set(friend, saved); return saved; }
   const dir = await publicIdentity(friend);
-  if (!dir) return null;
-  pubCache.set(friend, dir.pub);
-  return dir.pub;
+  if (dir && dir.pub) { rememberFriendPub(friend, dir.pub); return dir.pub; }
+  if (saved) { pubCache.set(friend, saved); return saved; }
+  return null;
 }
 
 /* Kime yazıyorum: kişinin açık anahtarı. Anahtar listesi kişinin listesinde durur. */
@@ -1057,7 +1080,67 @@ async function postBlob(friend, id, blob) {
   }
 }
 
-/* Şifreli kutuyu eş ağına bırak: karşı taraf açınca alır. */
+/* ---------- giden kutusu (Jami modeli) ----------
+   Eş çevrimdışıysa şifreli zarf bu cihazda bekler. Eş yeniden çevrimiçi
+   olunca (doğrudan bağlantı kurulunca) kendiliğinden teslim edilir. */
+const outboxKey = () => `kanka.outbox.${(state.me && state.me.name) || ''}`;
+function loadOutbox() {
+  try {
+    const list = JSON.parse(localStorage.getItem(outboxKey()) || '[]');
+    return Array.isArray(list) ? list : [];
+  } catch (error) { return []; }
+}
+function saveOutbox(list) {
+  try { localStorage.setItem(outboxKey(), JSON.stringify(list.slice(-150))); } catch (error) { /* yok */ }
+}
+function outboxAdd(friend, id, envelope, silent) {
+  const list = loadOutbox().filter((item) => item.id !== id);
+  list.push({ friend, id, env: envelope, silent: Boolean(silent), ts: Date.now() });
+  saveOutbox(list);
+}
+function outboxRemove(id) {
+  const list = loadOutbox();
+  const rest = list.filter((item) => item.id !== id);
+  if (rest.length !== list.length) saveOutbox(rest);
+}
+
+let flushBusy = false;
+/* Bekleyen zarfları eşe doğrudan teslim et. */
+async function flushOutbox(onlyFriend) {
+  if (flushBusy || !state.me || !state.me.name) return;
+  const list = loadOutbox().filter((item) => !onlyFriend || item.friend === onlyFriend);
+  if (!list.length) return;
+  flushBusy = true;
+  try {
+    const friends = [...new Set(list.map((item) => item.friend))];
+    for (const friend of friends) {
+      const pending = list.filter((item) => item.friend === friend);
+      let conn = null;
+      try {
+        conn = await connectTo(friend, 6000);
+      } catch (error) {
+        conn = null;
+      }
+      if (!conn) continue;
+      for (const item of pending) {
+        try {
+          conn.send(item.env);
+        } catch (error) {
+          continue;
+        }
+        outboxRemove(item.id);
+        markDelivered(friend, item.id);
+        if (!item.silent) pushWake(friend, item.env).catch(() => {});
+      }
+      setTimeout(() => { try { conn.close(); } catch (error) { /* yok */ } }, 1500);
+    }
+  } finally {
+    flushBusy = false;
+  }
+}
+
+/* Şifreli zarfı gönder: önce doğrudan eşe (Jami gibi eşten eşe), yoksa
+   taşıyıcı düğüme, o da yoksa cihazdaki giden kutusuna. */
 async function relaySend(friend, payload, silent, fresh = false) {
   const item = {
     ...payload,
@@ -1067,14 +1150,24 @@ async function relaySend(friend, payload, silent, fresh = false) {
   };
   const envelope = await encryptPayload(friend, item, fresh);
   if (!envelope) return false;
-  let ok = false;
-  try {
-    ok = Boolean(await postBox(friend, item.id, JSON.stringify(envelope)));
-  } catch (error) {
-    ok = false; // taşıyıcı yoksa: mesaj doğrudan bağlantıyla gider
+
+  // Doğrudan eş bağlantısı ve taşıyıcı aynı anda denenir.
+  const [direct, queued] = await Promise.all([
+    sendTo(friend, envelope).catch(() => false),
+    Promise.race([
+      postBox(friend, item.id, JSON.stringify(envelope)).catch(() => false),
+      new Promise((resolve) => setTimeout(() => resolve(false), 5000)),
+    ]),
+  ]);
+  if (direct || queued) {
+    outboxRemove(item.id);
+    if (direct) markDelivered(friend, item.id);
+    else if (!silent) pushWake(friend, envelope).catch(() => {});
+    return true;
   }
-  if (ok && !silent) pushWake(friend, envelope).catch(() => {});
-  return ok;
+  // Eş çevrimdışı ve taşıyıcı yok: cihazda bekle; eş gelince kendiliğinden gider.
+  outboxAdd(friend, item.id, envelope, silent);
+  return false;
 }
 
 /* Alıcının telefonunu uyandır (FCM): önizleme şifreli zarf olarak gider.
@@ -1192,8 +1285,10 @@ async function relayLoop() {
     let pause = 2500;
     try {
       const status = await pollRelay(true);
-      if (status === 200) pause = isForeground() ? 12000 : 60000;
-      else pause = DHT.down ? 90000 : 30000; // taşıyıcı yoksa az yokla, bağlantı gelince sıklaş
+      // Mesajlar artık doğrudan eşten eşe gider; taşıyıcı yalnız yedek.
+      // Seyrek yoklama, ücretsiz sunucunun günlük istek hakkını korur.
+      if (status === 200) pause = isForeground() ? 45000 : 180000;
+      else pause = DHT.down ? 120000 : 60000;
     } catch (error) {
       pause = 15000;
     }
@@ -1419,6 +1514,16 @@ function handleData(conn, data) {
   // Kişi bizden açık anahtar istedi: ver (taşıyıcı kapalıyken arama böyle çalışır).
   if (data.kind === 'key-ask') {
     answerKeyAsk(conn);
+    return;
+  }
+  // Şifreli zarf doğrudan eşten geldi (Jami gibi eşten eşe): cihazda çöz.
+  if (!data.kind && data.v && data.from && data.pub && data.iv && data.ct) {
+    const from = normalizeName(data.from || '');
+    if (from && from !== state.me.name) markOnline(from);
+    decryptPayload(data)
+      .then((payload) => { if (payload) applyIncoming(payload); })
+      .catch(() => {});
+    flushOutbox(from).catch(() => {});
     return;
   }
   const from = normalizeName(data.from || '');
@@ -1734,9 +1839,8 @@ async function acceptRequest() {
 
   addFriend(name);
   const queued = await relaySend(name, { kind: 'friend-accept', ...myProfile() }, undefined, true);
-  const direct = await sendTo(name, { kind: 'friend-accept', from: state.me.name, ...myProfile() }).catch(() => false);
   startChat(name);
-  toast(queued || direct ? `${name} eklendi` : `${name} eklendi · yanıt gitmedi`);
+  toast(queued ? `${name} eklendi` : `${name} eklendi · yanıt bekliyor`);
 }
 
 async function rejectRequest() {
@@ -1745,7 +1849,6 @@ async function rejectRequest() {
   state.request = null;
   if (!name) return;
   await relaySend(name, { kind: 'friend-reject' });
-  sendTo(name, { kind: 'friend-reject', from: state.me.name }).catch(() => {});
 }
 
 async function findUser() {
@@ -1799,10 +1902,9 @@ async function findUser() {
     const button = event.currentTarget;
     button.disabled = true;
     const queued = await relaySend(name, { kind: 'friend-request', ...myProfile() }, undefined, true);
-    const direct = await sendTo(name, { kind: 'friend-request', from: state.me.name, ...myProfile() }).catch(() => false);
-    toast(queued || direct ? 'İstek gönderildi' : 'İstek gönderilemedi');
-    button.textContent = queued || direct ? 'Gönderildi' : 'Tekrar dene';
-    button.disabled = queued || direct;
+    toast(queued ? 'İstek gönderildi' : 'İstek gönderilemedi');
+    button.textContent = queued ? 'Gönderildi' : 'Tekrar dene';
+    button.disabled = queued;
   });
 }
 
@@ -2229,7 +2331,7 @@ function buildMsgRow(m, friend) {
   const tick = mine ? (m.delivered ? ' · ✔✔' : m.failed ? '' : ' · ✔') : '';
   const metaText = document.createElement('span');
   metaText.textContent = m.failed
-    ? `${clock(m.ts)} · gönderilemedi`
+    ? `${clock(m.ts)} · bekliyor`
     : clock(m.ts) + tick + (m.edited ? ' · düzenlendi' : '');
   meta.append(metaText);
   if (mine && !m.failed && (m.read || m.delivered)) {
@@ -2295,11 +2397,11 @@ function renderMessages(friend) {
     el.textContent = 'Mesajlar uçtan uca şifreli · sunucu okuyamaz';
     box.append(el);
   }
-  // Taşıyıcı düğüm yoksa açıkça söyle; uygulama çalışmaya devam eder.
+  // Taşıyıcı düğüm yoksa açıkça söyle; mesajlar eşten eşe gider.
   if (DHT && DHT.down) {
     const warn = document.createElement('div');
     warn.className = 'msg system';
-    warn.textContent = 'Şu an taşıyıcı sunucu yok. Mesajlar bekler; bağlantı gelince kendiliğinden gider.';
+    warn.textContent = 'Taşıyıcı sunucu şu an yok. Mesajlar doğrudan eşten eşe gider; eş çevrimdışıysa bu cihazda bekler.';
     box.append(warn);
   }
 
@@ -2326,11 +2428,9 @@ async function sendMessage(text, reply) {
 
   const payload = { kind: 'msg', id, body: text, ts: msg.ts };
   if (reply) payload.reply = reply;
-  const queued = await relaySend(friend, payload);
-  // Doğrudan bağlantı varsa anında da gider. Karşı taraf aynı kimliği bir kez işler.
-  const direct = await sendTo(friend, { ...payload, from: state.me.name }).catch(() => false);
+  const sent = await relaySend(friend, payload);
 
-  if (!queued && !direct) {
+  if (!sent) {
     const list = loadMsgs(friend);
     const last = list.find((m) => m.id === id);
     if (last) {
@@ -2383,7 +2483,6 @@ async function saveEdit(text) {
   if (state.peerName === edit.friend) renderMessages(edit.friend);
   const payload = { kind: 'msg-edit', id: crypto.randomUUID(), ts: Date.now(), mid: edit.id, body: text };
   relaySend(edit.friend, payload);
-  sendTo(edit.friend, { ...payload, from: state.me.name }).catch(() => {});
 }
 
 async function deleteMessage(friend, id) {
@@ -2398,7 +2497,6 @@ async function deleteMessage(friend, id) {
   if (state.peerName === friend) renderMessages(friend);
   const payload = { kind: 'msg-delete', id: crypto.randomUUID(), ts: Date.now(), mid: id };
   relaySend(friend, payload);
-  sendTo(friend, { ...payload, from: state.me.name }).catch(() => {});
   toast('Mesaj silindi');
 }
 
@@ -2420,7 +2518,6 @@ async function deleteMyMessages(friend) {
   if (state.peerName === friend) renderMessages(friend);
   const payload = { kind: 'msg-purge', id: crypto.randomUUID(), ts: Date.now() };
   relaySend(friend, payload);
-  sendTo(friend, { ...payload, from: state.me.name }).catch(() => {});
   toast('Mesajların silindi');
 }
 
@@ -2445,7 +2542,6 @@ async function sendMedia(friend, item, note) {
   const notePayload = { kind: 'media-note', id: `${id}:n`, mid: id, ts, note };
   if (reply) notePayload.reply = reply;
   relaySend(friend, notePayload);
-  sendTo(friend, { ...notePayload, from: state.me.name }).catch(() => {});
 
   let ok = false;
   try {
@@ -3216,11 +3312,7 @@ const RTC_CONFIG = {
 /* Birebir arama sinyali: doğrudan bağlantı + kuyruk birlikte denenir. */
 async function callSignal(friend, payload) {
   const item = { ...payload, id: crypto.randomUUID(), ts: Date.now(), from: state.me.name };
-  const [queued, direct] = await Promise.all([
-    relaySend(friend, item).catch(() => false),
-    sendTo(friend, item).catch(() => false),
-  ]);
-  return queued || direct;
+  return relaySend(friend, item).catch(() => false);
 }
 
 function clearCallTimers() {
@@ -4198,7 +4290,6 @@ async function feedSend(friend, payload) {
   const silent = payload.kind !== 'feed-post';
   let queued = false;
   try { queued = await relaySend(friend, packet, silent); } catch (error) { queued = false; }
-  sendTo(friend, { ...packet, from: state.me.name }).catch(() => {});
   return queued;
 }
 
@@ -5141,6 +5232,7 @@ window.onKankaForeground = () => {
     heartbeat().catch(() => {});
     refreshPresence();
     pollRelay(false).catch(() => {});
+    flushOutbox().catch(() => {});
     if (state.peerName) markChatRead(state.peerName);
     if (feedPanelActive() && state.peerName) renderFeed(state.peerName);
     checkWebUpdate();
@@ -5187,6 +5279,8 @@ function startApp() {
   }
 
   startRelay();
+  flushOutbox().catch(() => {});
+  setInterval(() => { flushOutbox().catch(() => {}); }, 8000);
   initPush().catch(() => {});
   startNativeWatch();
   startPeer();
