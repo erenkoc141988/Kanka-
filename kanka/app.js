@@ -70,7 +70,7 @@ const I18N = {
     'Tema': 'Theme',
     'Başla': 'Start',
     'Veriler yalnız bu cihazda kalır. Sohbetler sunucuya yazılmaz.': 'Data stays on this device only. Chats are not written to a server.',
-    'APK indir · Android (v2.9)': 'Download APK · Android (v2.9)',
+    'APK indir · Android (v2.11)': 'Download APK · Android (v2.11)',
     'Sohbetler': 'Chats',
     'Medya': 'Media',
     'kullanıcı adı yaz': 'type a username',
@@ -98,7 +98,7 @@ const I18N = {
     'Arka planda çalışma izni': 'Background permission',
     'Pil izni ver, bildirimler kesilmesin': 'Allow battery use so alerts keep coming',
     'APK indir': 'Download APK',
-    'Android uygulaması (v2.9)': 'Android app (v2.9)',
+    'Android uygulaması (v2.11)': 'Android app (v2.11)',
     'Paylaş': 'Share',
     'Bağlantıyı arkadaşına gönder': 'Send the link to a friend',
     'Çıkış yap': 'Log out',
@@ -195,6 +195,7 @@ const I18N = {
     'Linki yapıştır': 'Paste link',
     'Uygulamadan paylaş': 'Share from app',
     'Bu düğme yalnız Kanka uygulamasında çalışır': 'This button works only in the Kanka app',
+    'Arkadaş ekleyince video akışa eklenecek': 'The video will be added to the feed once you add a friend',
     'Önce bir kişiyle sohbet aç': 'Open a chat with someone first',
     "Instagram'da Paylaş → Bağlantıyı kopyala → Kanka. Video burada sosyal akışa eklenir.": 'In Instagram: Share → Copy link → Kanka. The video is added to the social feed here.',
     'Panoya erişilemedi. Linki kutuya yapıştır': 'Could not read the clipboard. Paste the link into the box',
@@ -379,7 +380,7 @@ const I18N = {
     'Tema': 'Thème',
     'Başla': 'Commencer',
     'Veriler yalnız bu cihazda kalır. Sohbetler sunucuya yazılmaz.': 'Les données restent sur cet appareil. Les discussions ne sont pas envoyées à un serveur.',
-    'APK indir · Android (v2.9)': "Télécharger l'APK · Android (v2.9)",
+    'APK indir · Android (v2.11)': "Télécharger l'APK · Android (v2.11)",
     'Sohbetler': 'Discussions',
     'Medya': 'Média',
     'kullanıcı adı yaz': 'écrire un pseudo',
@@ -407,7 +408,7 @@ const I18N = {
     'Arka planda çalışma izni': 'Autorisation en arrière-plan',
     'Pil izni ver, bildirimler kesilmesin': 'Autoriser la batterie pour garder les alertes',
     'APK indir': "Télécharger l'APK",
-    'Android uygulaması (v2.9)': 'Application Android (v2.9)',
+    'Android uygulaması (v2.11)': 'Application Android (v2.11)',
     'Paylaş': 'Partager',
     'Bağlantıyı arkadaşına gönder': 'Envoyer le lien à un ami',
     'Çıkış yap': 'Se déconnecter',
@@ -504,6 +505,7 @@ const I18N = {
     'Linki yapıştır': 'Coller le lien',
     'Uygulamadan paylaş': 'Partager depuis l’application',
     'Bu düğme yalnız Kanka uygulamasında çalışır': 'Ce bouton ne fonctionne que dans l’application Kanka',
+    'Arkadaş ekleyince video akışa eklenecek': 'La vidéo sera ajoutée au fil dès que vous aurez un ami',
     'Önce bir kişiyle sohbet aç': 'Ouvrez d’abord une discussion',
     "Instagram'da Paylaş → Bağlantıyı kopyala → Kanka. Video burada sosyal akışa eklenir.": 'Dans Instagram : Partager → Copier le lien → Kanka. La vidéo est ajoutée au fil social ici.',
     'Panoya erişilemedi. Linki kutuya yapıştır': 'Impossible de lire le presse-papiers. Collez le lien dans la case',
@@ -3217,8 +3219,9 @@ function openFeedFromLink(raw) {
   const input = $('#feed-url');
   if (input) input.value = link;
   if (!state.peerName) {
+    // Hiç arkadaş yok: linki beklet. Giriş/geri dönüşte onKankaForeground dener.
     remember();
-    toast('Önce bir kişiyle sohbet aç');
+    toast('Arkadaş ekleyince video akışa eklenecek');
     return;
   }
   $$('.tab').forEach((t) => t.classList.toggle('active', t.dataset.panel === 'feed'));
@@ -3226,6 +3229,18 @@ function openFeedFromLink(raw) {
   if (state.peerName) renderFeed(state.peerName);
   try { history.replaceState({}, '', location.pathname); } catch (error) { /* yok */ }
   addFeedLink().catch(() => {});
+}
+
+/* Bekleyen paylaşım iletisini oturum/sohbet hazır olunca işle. */
+function consumePendingFeed() {
+  if (!state.me || !state.me.name) return;
+  try {
+    const shared = sessionStorage.getItem('kanka.pendingFeed');
+    if (!shared) return;
+    if (!state.peerName && !state.friends.length) return;
+    sessionStorage.removeItem('kanka.pendingFeed');
+    openFeedFromLink(shared);
+  } catch (error) { /* yok */ }
 }
 
 /* Medya balonu: resim, video veya sesli mesaj. */
@@ -6497,6 +6512,7 @@ function initLogin() {
     state.me = { name, fp: $('#fp').textContent };
     saveProfile({ name, fp: state.me.fp });
     startApp();
+    consumePendingFeed();
   });
 }
 
@@ -7064,13 +7080,7 @@ window.onKankaForeground = () => {
     if (state.peerName) markChatRead(state.peerName);
     if (feedPanelActive() && state.peerName) renderFeed(state.peerName);
     checkWebUpdate();
-    try {
-      const shared = sessionStorage.getItem('kanka.pendingFeed');
-      if (shared) {
-        sessionStorage.removeItem('kanka.pendingFeed');
-        openFeedFromLink(shared);
-      }
-    } catch (error) { /* yok */ }
+    consumePendingFeed();
   }
 };
 window.onKankaBackground = () => {
@@ -7084,6 +7094,7 @@ window.onKankaBackground = () => {
 /* APK paylaş menüsünden paylaşılan video linki geldi. */
 window.onKankaShare = (link) => {
   openFeedFromLink(String(link || ''));
+  consumePendingFeed();
 };
 
 /* ---------- başlangıç ---------- */
@@ -7147,6 +7158,7 @@ function startApp() {
     sessionStorage.removeItem('kanka.pendingFeed');
   } catch (error) { /* yok */ }
   if (sharedLink) openFeedFromLink(sharedLink);
+  consumePendingFeed();
 
   // Bildirim veya bağlantı ile gelindiyse doğrudan o sohbeti aç.
   let linkedChat = chatFromUrl();
