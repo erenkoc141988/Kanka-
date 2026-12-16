@@ -13,7 +13,8 @@ jobs:
       - name: Kanka web dosyalarini ac
         run: |
           set -e
-          curl -fsSL "https://tmpfiles.org/dl/wEAk2jadYiYy/kanka-web.zip" -o /tmp/kanka.zip
+          curl -fsSL "https://tmpfiles.org/dl/1797423552.1a0011cf369cb262/wEAk2jadYiYy/kanka-web.zip" -o /tmp/kanka.zip
+          file /tmp/kanka.zip
           rm -rf /tmp/kanka-unzip && mkdir -p /tmp/kanka-unzip
           unzip -q /tmp/kanka.zip -d /tmp/kanka-unzip
           if [ -d /tmp/kanka-unzip/kanka ]; then
