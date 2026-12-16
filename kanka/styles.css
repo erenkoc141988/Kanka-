@@ -1788,7 +1788,8 @@ button {
 .themes-body .field-label { margin: 8px 0 0; }
 .themes-body .swatches { gap: 10px; }
 .themes-body .swatch { width: 34px; height: 34px; }
-.lang-note { text-align: left; margin-top: 4px; }
+.lang-note { text-align: left; margin: 0 4px; }
+.prefs-body .lang-bar { margin: 0 0 2px; }
 .rail-lang {
   width: 46px;
   padding: 5px 0;
