@@ -1140,7 +1140,7 @@ async function drainConn(conn, maxMs = 120000) {
     if (dc.readyState !== 'open') return;
     if (dc.bufferedAmount === 0) {
       calm++;
-      if (calm >= 3) return;
+      if (calm >= 4) return;
     } else {
       calm = 0;
     }
@@ -1368,8 +1368,20 @@ function startRelay() {
   });
 }
 
-/* Medya parçalarını topla; hepsi gelince şifreyi çöz. */
-async function collectPart(row, envelope) {
+/* Medya parçalarını topla; hepsi gelince şifreyi çöz.
+   Parçalar aynı anda (eşten eşe) gelebilir: aynı medya için sıraya al ki
+   biri diğerinin IndexedDB kaydını ezmesin. */
+const partQueues = new Map();
+function collectPart(row, envelope) {
+  const mid = String((envelope && envelope.mid) || '') || 'part';
+  const prev = partQueues.get(mid) || Promise.resolve();
+  const next = prev.then(() => storePart(row, envelope)).catch(() => {});
+  partQueues.set(mid, next);
+  next.finally(() => { if (partQueues.get(mid) === next) partQueues.delete(mid); });
+  return next;
+}
+
+async function storePart(row, envelope) {
   remember(row.id);
   const mid = String(envelope.mid || '');
   const total = Number(envelope.n) || 0;
@@ -1378,6 +1390,7 @@ async function collectPart(row, envelope) {
 
   const record = (await storeGet('parts', mid)) || { n: total, list: [] };
   record.n = total;
+  record.list = record.list || [];
   record.list[index] = String(envelope.ct || '');
   let got = 0;
   for (let i = 0; i < total; i++) {
@@ -1394,7 +1407,7 @@ async function collectPart(row, envelope) {
     payload = await decryptPayload({
       v: 1, from: envelope.from, pub: envelope.pub, iv: envelope.iv, ct: record.list.join(''),
     });
-  } catch (error) { /* açılamadı */ }
+  } catch (error) { payload = null; }
   if (!payload || payload.from !== envelope.from) return;
   applyIncoming(payload);
 }
@@ -2607,6 +2620,7 @@ async function sendMedia(friend, item, note) {
   relaySend(friend, notePayload);
 
   let ok = false;
+  let parts = null;
   try {
     const envelope = await encryptPayload(friend, {
       kind: 'media',
@@ -2619,7 +2633,9 @@ async function sendMedia(friend, item, note) {
       from: state.me.name,
     });
     if (envelope) {
-      ok = await sendMediaParts(friend, id, envelope);
+      const result = await sendMediaParts(friend, id, envelope);
+      ok = result.ok;
+      parts = result.parts;
     }
   } catch (error) {
     ok = false;
@@ -2633,9 +2649,29 @@ async function sendMedia(friend, item, note) {
       localStorage.setItem(msgsKey(friend), JSON.stringify(list));
       renderMessages(friend);
     }
-  } else {
-    markDelivered(friend, id);
+  } else if (parts && parts.length) {
+    // Karşı taraf medyayı alıp onaylamadıysa bir süre sonra parçaları yeniden gönder.
+    scheduleMediaRetry(friend, id, parts);
   }
+}
+
+/* Medya onayı (ack) gelmezse parçaları giden kutusuna koy; eş gelince gitsin. */
+function scheduleMediaRetry(friend, mid, parts) {
+  setTimeout(() => {
+    try {
+      const list = loadMsgs(friend);
+      const msg = list.find((m) => m.id === mid);
+      if (!msg || msg.delivered) return;
+      if (!state.me || !state.me.name) return;
+      (async () => {
+        for (let i = 0; i < parts.length; i++) {
+          const old = await storeGet('outbox', `${mid}:p${i}`);
+          if (!old) await outboxAdd(friend, `${mid}:p${i}`, parts[i], true);
+        }
+        flushOutbox(friend).catch(() => {});
+      })().catch(() => {});
+    } catch (error) { /* yok */ }
+  }, 12000);
 }
 
 /* Medya zarfını parçala ve eşe doğrudan gönder (Jami gibi).
@@ -2701,7 +2737,7 @@ async function sendMediaParts(friend, mid, envelope) {
     await drainConn(conn);
     try { conn.close(); } catch (error) { /* yok */ }
   }
-  return !waiting;
+  return { ok: !waiting, parts };
 }
 
 /* Resmi küçült ve sıkıştır: en fazla 1280 piksel, JPEG. */
