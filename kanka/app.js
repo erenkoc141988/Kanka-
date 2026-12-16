@@ -316,6 +316,10 @@ const I18N = {
     'Bildirim açılamadı': 'Notifications could not be enabled',
     'Bildirim izni verilmedi': 'Notification permission not granted',
     'Ad en az 3 karakter olmalı.': 'Name must be at least 3 characters.',
+    "Kanka'ya hoş geldin": 'Welcome to Kanka',
+    'Anonim kullanıcı adını yaz. Ad yazmadan uygulama açılmaz.': 'Enter your anonymous username. The app will not open without a name.',
+    'Anonim kullanıcı adı zorunlu. Ad yazmadan uygulama açılmaz.': 'Anonymous username is required. The app will not open without a name.',
+    'Kullanıcı adını yaz': 'Enter your username',
     'Bu kullanıcı adı şu an başka bir cihazda açık. Başka bir ad seçin.': 'This username is open on another device right now. Choose another name.',
     'Arka plan: açık (kilit ekranında bildirim gelir)': 'Background: on (alerts appear on the lock screen)',
     'Arka plan: bildirim izni verilmedi': 'Background: notification permission not granted',
@@ -6513,8 +6517,11 @@ function initLogin() {
     return;
   }
 
-  nameInput.value = saved.name || randomName();
+  // İlk giriş: kullanıcı adını kendisi yazar. Boş bırakırsa uygulama açılmaz.
+  nameInput.value = '';
+  nameInput.required = true;
   $('#fp').textContent = saved.fp || randomFingerprint();
+  $('#login-hint').textContent = 'Anonim kullanıcı adını yaz. Ad yazmadan uygulama açılmaz.';
 
   renderSwatches($('#login-swatches'));
   applyTheme(saved.theme || 'turkuaz');
@@ -6529,9 +6536,16 @@ function initLogin() {
   $('#login-form').addEventListener('submit', (event) => {
     event.preventDefault();
 
+    const typed = nameInput.value.trim();
+    if (!typed) {
+      $('#login-hint').textContent = 'Anonim kullanıcı adı zorunlu. Ad yazmadan uygulama açılmaz.';
+      nameInput.focus();
+      return;
+    }
     const name = normalizeName(nameInput.value);
     if (name.length < 3) {
       $('#login-hint').textContent = 'Ad en az 3 karakter olmalı.';
+      nameInput.focus();
       return;
     }
 

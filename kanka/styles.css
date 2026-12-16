@@ -272,6 +272,15 @@ button {
   pointer-events: none;
 }
 .login-intro > * { position: relative; z-index: 1; }
+.intro-title {
+  margin: 18px 0 6px;
+  font-size: 26px;
+  line-height: 1.15;
+  font-weight: 800;
+  letter-spacing: -.02em;
+  color: #fff;
+}
+.intro-title + .intro-lead { margin-top: 6px; }
 .intro-brand { display: flex; align-items: center; gap: 14px; }
 .intro-brand .mark {
   width: 52px;
@@ -2212,6 +2221,7 @@ button {
   .login-intro { padding: 20px 18px 18px; border-radius: 22px; }
   .intro-brand .mark { width: 46px; height: 46px; border-radius: 13px; font-size: 22px; }
   .intro-name { font-size: 26px; }
+  .intro-title { margin-top: 14px; font-size: 22px; }
   .intro-lead { margin: 12px 0 14px; font-size: 13px; }
   .intro-art { margin-bottom: 14px; border-radius: 15px; }
   .intro-feature { padding: 8px 9px; gap: 8px; }
