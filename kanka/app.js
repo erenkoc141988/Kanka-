@@ -326,9 +326,7 @@ const I18N = {
     'Ses oynatılamadı': 'Audio could not be played',
     'Sesli mesajı oynat': 'Play voice message',
     'Sesli mesajı duraklat': 'Pause voice message',
-    'Sesli mesajı sarmak için dokun': 'Tap to seek the voice message',
-    '5 saniye geri sar': 'Skip back 5 seconds',
-    '5 saniye ileri sar': 'Skip forward 5 seconds',
+    'Sesli mesajı sarmak için dokun veya sürükle': 'Tap or drag to seek the voice message',
     'sesli mesaj': 'voice message',
     'medya bulunamadı': 'media not found',
     'Orijinal mesaj bulunamadı': 'Original message not found',
@@ -626,9 +624,7 @@ const I18N = {
     'Ses oynatılamadı': "Impossible de lire l'audio",
     'Sesli mesajı oynat': 'Lire le message vocal',
     'Sesli mesajı duraklat': 'Mettre le message vocal en pause',
-    'Sesli mesajı sarmak için dokun': 'Touchez pour avancer dans le message vocal',
-    '5 saniye geri sar': 'Reculer de 5 secondes',
-    '5 saniye ileri sar': 'Avancer de 5 secondes',
+    'Sesli mesajı sarmak için dokun veya sürükle': 'Touchez ou faites glisser pour avancer dans le message vocal',
     'sesli mesaj': 'message vocal',
     'medya bulunamadı': 'média introuvable',
     'Orijinal mesaj bulunamadı': "Message d'origine introuvable",
@@ -3094,8 +3090,7 @@ function renderMedia(el, m) {
     return;
   }
 
-  // Sesli mesaj: dalga formu, süre sayacı, oynat/duraklat ve 5 sn geri/ileri sarma.
-  const SKIP = 5;
+  // Sesli mesaj: dalga formu, süre sayacı, oynat/duraklat. Dalga formu elle sürüklenerek istenen saniyeye çekilir.
   const row = document.createElement('div');
   row.className = 'voice';
   const play = document.createElement('button');
@@ -3108,7 +3103,7 @@ function renderMedia(el, m) {
   const wave = document.createElement('button');
   wave.type = 'button';
   wave.className = 'voice-wave';
-  wave.setAttribute('aria-label', 'Sesli mesajı sarmak için dokun');
+  wave.setAttribute('aria-label', 'Sesli mesajı sarmak için dokun veya sürükle');
   const BARS = 48;
   const bars = [];
   for (let i = 0; i < BARS; i += 1) {
@@ -3124,23 +3119,7 @@ function renderMedia(el, m) {
   const total = Math.max(0, Number(m.media.dur) || 0);
   time.textContent = `0:00 / ${secs(total)}`;
 
-  const controls = document.createElement('div');
-  controls.className = 'voice-controls';
-  const back = document.createElement('button');
-  back.type = 'button';
-  back.className = 'voice-skip';
-  back.textContent = `↺ ${SKIP}s`;
-  back.title = '5 saniye geri sar';
-  back.setAttribute('aria-label', '5 saniye geri sar');
-  const fwd = document.createElement('button');
-  fwd.type = 'button';
-  fwd.className = 'voice-skip';
-  fwd.textContent = `${SKIP}s ↻`;
-  fwd.title = '5 saniye ileri sar';
-  fwd.setAttribute('aria-label', '5 saniye ileri sar');
-  controls.append(back, fwd);
-
-  row.append(play, wave, controls, time);
+  row.append(play, wave, time);
   el.append(row);
 
   let audio = null;
@@ -3203,27 +3182,49 @@ function renderMedia(el, m) {
     }
   });
 
-  // Dalga formuna dokununca o saniyeye atla.
-  wave.addEventListener('click', async (event) => {
+  // Dalga formu: dokun veya sürükle -> o orana karşılık gelen saniyeye atla.
+  const seekFromX = async (clientX) => {
     const a = await ensureAudio();
     if (!a) return;
     const dur = (isFinite(a.duration) && a.duration > 0) ? a.duration : totalDur;
     if (!(dur > 0)) return;
     const rect = wave.getBoundingClientRect();
-    const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+    if (!rect.width) return;
+    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
     a.currentTime = ratio * dur;
     paintProgress();
-  });
+  };
 
-  const skipBy = async (delta) => {
+  let dragging = false;
+  const onDrag = (event) => {
+    if (!dragging) return;
+    event.preventDefault();
+    seekFromX(event.clientX);
+  };
+  wave.addEventListener('pointerdown', (event) => {
+    if (event.button !== undefined && event.button !== 0) return;
+    dragging = true;
+    try { wave.setPointerCapture(event.pointerId); } catch (error) { /* yok */ }
+    seekFromX(event.clientX);
+    event.stopPropagation();
+  });
+  wave.addEventListener('pointermove', onDrag);
+  wave.addEventListener('pointerup', (event) => {
+    if (!dragging) return;
+    dragging = false;
+    try { wave.releasePointerCapture(event.pointerId); } catch (error) { /* yok */ }
+    seekFromX(event.clientX);
+  });
+  wave.addEventListener('pointercancel', () => { dragging = false; });
+  // Klavye ile ulaşılabilirlik.
+  wave.addEventListener('keydown', async (event) => {
     const a = await ensureAudio();
     if (!a) return;
     const dur = (isFinite(a.duration) && a.duration > 0) ? a.duration : totalDur;
-    a.currentTime = Math.min(dur, Math.max(0, (a.currentTime || 0) + delta));
-    paintProgress();
-  };
-  back.addEventListener('click', () => skipBy(-SKIP));
-  fwd.addEventListener('click', () => skipBy(SKIP));
+    if (!(dur > 0)) return;
+    if (event.key === 'ArrowLeft') { event.preventDefault(); a.currentTime = Math.max(0, (a.currentTime || 0) - 5); paintProgress(); }
+    if (event.key === 'ArrowRight') { event.preventDefault(); a.currentTime = Math.min(dur, (a.currentTime || 0) + 5); paintProgress(); }
+  });
 
   paintProgress();
 }
