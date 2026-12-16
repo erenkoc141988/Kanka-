@@ -549,10 +549,11 @@ let mediaDb = null;
 function mediaStore() {
   if (!mediaDb) {
     mediaDb = new Promise((resolve, reject) => {
-      const req = indexedDB.open('kanka-media', 1);
+      const req = indexedDB.open('kanka-media', 2);
       req.onupgradeneeded = () => {
         if (!req.result.objectStoreNames.contains('media')) req.result.createObjectStore('media');
         if (!req.result.objectStoreNames.contains('parts')) req.result.createObjectStore('parts');
+        if (!req.result.objectStoreNames.contains('outbox')) req.result.createObjectStore('outbox');
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
@@ -588,6 +589,16 @@ async function storeDel(store, key) {
     const db = await mediaStore();
     db.transaction(store, 'readwrite').objectStore(store).delete(key);
   } catch (error) { /* yok */ }
+}
+async function storeAll(store) {
+  try {
+    const db = await mediaStore();
+    return await new Promise((resolve) => {
+      const req = db.transaction(store, 'readonly').objectStore(store).getAll();
+      req.onsuccess = () => resolve(req.result || []);
+      req.onerror = () => resolve([]);
+    });
+  } catch (error) { return []; }
 }
 function dataUrlToBlob(dataUrl) {
   // Kayıt türü "video/webm;codecs=vp8,opus" gibi virgül içerebilir; bu yüzden
@@ -1084,31 +1095,63 @@ async function postBlob(friend, id, blob) {
    Eş çevrimdışıysa şifreli zarf bu cihazda bekler. Eş yeniden çevrimiçi
    olunca (doğrudan bağlantı kurulunca) kendiliğinden teslim edilir. */
 const outboxKey = () => `kanka.outbox.${(state.me && state.me.name) || ''}`;
-function loadOutbox() {
+/* Giden kutusu IndexedDB'de: medya parçaları büyük olabilir, localStorage dolmasın. */
+async function migrateOutbox() {
   try {
-    const list = JSON.parse(localStorage.getItem(outboxKey()) || '[]');
-    return Array.isArray(list) ? list : [];
-  } catch (error) { return []; }
+    const raw = localStorage.getItem(outboxKey());
+    if (!raw) return;
+    const old = JSON.parse(raw);
+    if (Array.isArray(old)) {
+      for (const item of old) {
+        if (!item || !item.id || !item.env) continue;
+        await storeSet('outbox', item.id, item);
+      }
+    }
+    localStorage.removeItem(outboxKey());
+  } catch (error) { /* yok */ }
 }
-function saveOutbox(list) {
-  try { localStorage.setItem(outboxKey(), JSON.stringify(list.slice(-150))); } catch (error) { /* yok */ }
+let outboxMigrated = false;
+async function loadOutbox() {
+  if (!outboxMigrated) {
+    outboxMigrated = true;
+    await migrateOutbox();
+  }
+  const list = await storeAll('outbox');
+  return list.filter((item) => item && item.id && item.env).sort((a, b) => (a.ts || 0) - (b.ts || 0));
 }
-function outboxAdd(friend, id, envelope, silent) {
-  const list = loadOutbox().filter((item) => item.id !== id);
-  list.push({ friend, id, env: envelope, silent: Boolean(silent), ts: Date.now() });
-  saveOutbox(list);
+async function outboxAdd(friend, id, envelope, silent) {
+  await storeSet('outbox', id, { friend, id, env: envelope, silent: Boolean(silent), ts: Date.now() });
 }
-function outboxRemove(id) {
-  const list = loadOutbox();
-  const rest = list.filter((item) => item.id !== id);
-  if (rest.length !== list.length) saveOutbox(rest);
+async function outboxRemove(id) {
+  await storeDel('outbox', id);
+}
+
+/* Bağlantı kapanmadan önce tampondaki verinin gitmesini bekle. */
+async function drainConn(conn, maxMs = 120000) {
+  const dc = conn && conn.dataChannel;
+  if (!dc) {
+    await new Promise((done) => setTimeout(done, 1200));
+    return;
+  }
+  const start = Date.now();
+  let calm = 0;
+  while (Date.now() - start < maxMs) {
+    await new Promise((done) => setTimeout(done, 250));
+    if (dc.readyState !== 'open') return;
+    if (dc.bufferedAmount === 0) {
+      calm++;
+      if (calm >= 3) return;
+    } else {
+      calm = 0;
+    }
+  }
 }
 
 let flushBusy = false;
-/* Bekleyen zarfları eşe doğrudan teslim et. */
+/* Bekleyen zarfları ve medya parçalarını eşe doğrudan teslim et. */
 async function flushOutbox(onlyFriend) {
   if (flushBusy || !state.me || !state.me.name) return;
-  const list = loadOutbox().filter((item) => !onlyFriend || item.friend === onlyFriend);
+  const list = (await loadOutbox()).filter((item) => !onlyFriend || item.friend === onlyFriend);
   if (!list.length) return;
   flushBusy = true;
   try {
@@ -1128,11 +1171,11 @@ async function flushOutbox(onlyFriend) {
         } catch (error) {
           continue;
         }
-        outboxRemove(item.id);
-        markDelivered(friend, item.id);
-        if (!item.silent) pushWake(friend, item.env).catch(() => {});
+        await outboxRemove(item.id);
+        if (!item.env || !item.env.mid) markDelivered(friend, item.id);
       }
-      setTimeout(() => { try { conn.close(); } catch (error) { /* yok */ } }, 1500);
+      await drainConn(conn);
+      try { conn.close(); } catch (error) { /* yok */ }
     }
   } finally {
     flushBusy = false;
@@ -1160,13 +1203,13 @@ async function relaySend(friend, payload, silent, fresh = false) {
     ]),
   ]);
   if (direct || queued) {
-    outboxRemove(item.id);
+    await outboxRemove(item.id);
     if (direct) markDelivered(friend, item.id);
     else if (!silent) pushWake(friend, envelope).catch(() => {});
     return true;
   }
   // Eş çevrimdışı ve taşıyıcı yok: cihazda bekle; eş gelince kendiliğinden gider.
-  outboxAdd(friend, item.id, envelope, silent);
+  await outboxAdd(friend, item.id, envelope, silent);
   return false;
 }
 
@@ -1525,6 +1568,13 @@ function handleData(conn, data) {
   // Kişi bizden açık anahtar istedi: ver (taşıyıcı kapalıyken arama böyle çalışır).
   if (data.kind === 'key-ask') {
     answerKeyAsk(conn);
+    return;
+  }
+  // Medya parçası (şifreli zarfın bir dilimi) doğrudan eşten geldi.
+  if (!data.kind && data.mid && data.p && data.n && data.ct) {
+    const from = normalizeName(data.from || '');
+    if (from && from !== state.me.name) markOnline(from);
+    collectPart({ id: `${data.mid}:p${data.p}`, from: data.from, blob: JSON.stringify(data) }, data).catch(() => {});
     return;
   }
   // Şifreli zarf doğrudan eşten geldi (Jami gibi eşten eşe): cihazda çöz.
@@ -2537,7 +2587,7 @@ async function deleteMyMessages(friend) {
 /* ---------- medya gönderimi (resim, ses, video) ---------- */
 // Büyük içerik şifrelenir, parçalara bölünür ve kuyruğa bırakılır.
 // Önce küçük bir haber satırı gider: bildirim ve anlık görünüm için.
-const PART_CHARS = 1200000;
+const PART_CHARS = 400000;
 let voiceAudio = null;
 let voiceRec = null;
 let videoRec = null;
@@ -2569,22 +2619,7 @@ async function sendMedia(friend, item, note) {
       from: state.me.name,
     });
     if (envelope) {
-      const full = envelope.ct;
-      const total = Math.ceil(full.length / PART_CHARS);
-      ok = true;
-      for (let i = 0; i < total && ok; i++) {
-        const blob = JSON.stringify({
-          v: 1,
-          from: envelope.from,
-          pub: envelope.pub,
-          iv: envelope.iv,
-          mid: id,
-          p: i + 1,
-          n: total,
-          ct: full.slice(i * PART_CHARS, (i + 1) * PART_CHARS),
-        });
-        ok = await postBlob(friend, `${id}:p${i}`, blob);
-      }
+      ok = await sendMediaParts(friend, id, envelope);
     }
   } catch (error) {
     ok = false;
@@ -2598,7 +2633,75 @@ async function sendMedia(friend, item, note) {
       localStorage.setItem(msgsKey(friend), JSON.stringify(list));
       renderMessages(friend);
     }
+  } else {
+    markDelivered(friend, id);
   }
+}
+
+/* Medya zarfını parçala ve eşe doğrudan gönder (Jami gibi).
+   Doğrudan bağlantı yoksa parça taşıyıcıya bırakılır; o da yoksa giden kutusunda bekler. */
+async function sendMediaParts(friend, mid, envelope) {
+  const full = envelope.ct;
+  const total = Math.ceil(full.length / PART_CHARS);
+  const parts = [];
+  for (let i = 0; i < total; i++) {
+    parts.push({
+      v: 1,
+      from: envelope.from,
+      pub: envelope.pub,
+      iv: envelope.iv,
+      mid,
+      p: i + 1,
+      n: total,
+      ct: full.slice(i * PART_CHARS, (i + 1) * PART_CHARS),
+    });
+  }
+
+  // 1) Doğrudan eşe: tek bağlantıda bütün parçalar sırayla.
+  let conn = null;
+  try {
+    conn = await connectTo(friend, 8000);
+  } catch (error) {
+    conn = null;
+  }
+  let sent = 0;
+  if (conn) {
+    try {
+      for (const part of parts) {
+        conn.send(part);
+        sent++;
+        await new Promise((done) => setTimeout(done, 0));
+      }
+    } catch (error) { /* kalan parçalar aşağıda ele alınır */ }
+  }
+
+  // 2) Doğrudan gitmeyen parçalar: taşıyıcıya bırak, olmazsa giden kutusuna koy.
+  let waiting = false;
+  for (let i = sent; i < parts.length; i++) {
+    const part = parts[i];
+    const partId = `${mid}:p${i}`;
+    let queued = false;
+    // Taşıyıcı düşmüşse her parça için boşuna bekleme; doğrudan giden kutusuna koy.
+    if (!DHT.down) {
+      try {
+        queued = Boolean(await Promise.race([
+          postBlob(friend, partId, JSON.stringify(part)),
+          new Promise((resolve) => setTimeout(() => resolve(false), 5000)),
+        ]));
+      } catch (error) {
+        queued = false;
+      }
+    }
+    if (!queued) {
+      await outboxAdd(friend, partId, part, true);
+      waiting = true;
+    }
+  }
+  if (conn) {
+    await drainConn(conn);
+    try { conn.close(); } catch (error) { /* yok */ }
+  }
+  return !waiting;
 }
 
 /* Resmi küçült ve sıkıştır: en fazla 1280 piksel, JPEG. */
