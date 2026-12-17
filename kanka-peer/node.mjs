@@ -350,31 +350,37 @@ export function createNode(options = {}) {
       if (!(await docsAuth(req, url))) return send(res, 403, { error: 'docs key' });
       startDocs();
       const rest = url.pathname.replace(/^\/docs\/?/, '');
+      // Sohbet bazlı klasör: istek 'scope' taşır; dosya adı scope + '__' + ad olur.
+      const scopeRaw = String(url.searchParams.get('scope') || '');
+      const scope = /^[a-z0-9_.-]{1,60}$/.test(scopeRaw) ? scopeRaw : '';
+      const pref = scope ? scope + '__' : '';
+      const scopedName = (raw) => pref + String(raw || '').replace(/[\\/\u0000-\u001f]/g, '_').replace(/^\.+/, '_').trim().slice(0, 120);
       if (rest === 'list' && req.method === 'GET') {
         const out = await fbApi('GET', '/api/resources/');
         if (out.status !== 200) return send(res, 503, { error: 'filebrowser' });
         let data;
         try { data = JSON.parse(out.body); } catch { return send(res, 503, { error: 'filebrowser' }); }
-        const items = (data.items || []).filter((it) => !it.isDir && it.name && !it.name.startsWith('.')).map((it) => ({
-          name: it.name, path: it.path, size: it.size, modified: it.modified, type: it.type, extension: it.extension,
+        const items = (data.items || []).filter((it) => !it.isDir && it.name && !it.name.startsWith('.') && (!scope || it.name.startsWith(pref))).map((it) => ({
+          name: scope ? it.name.slice(pref.length) : it.name, scopedName: scope ? it.name : '', path: it.path, size: it.size, modified: it.modified, type: it.type, extension: it.extension,
         }));
         return send(res, 200, { items });
       }
       if (rest === 'upload' && req.method === 'PUT') {
         const rawName = url.searchParams.get('name') || '';
-        const name = String(rawName).replace(/[\\/\\u0000-\\u001f]/g, '_').replace(/^\.+/, '_').trim().slice(0, 120);
-        if (!name) return send(res, 400, { error: 'bad name' });
+        const name = scopedName(rawName);
+        if (!name || name.length <= pref.length) return send(res, 400, { error: 'bad name' });
         const body = await docsStreamBody(req, res);
         const out = await fbApi('POST', '/api/resources/' + encodeURIComponent(name), {
           headers: { 'x-file-name': name, 'content-type': 'application/octet-stream', 'content-length': body.length },
           body,
         });
         if (out.status !== 200 && out.status !== 201) return send(res, 503, { error: 'filebrowser' });
-        return send(res, 200, { ok: true, name });
+        return send(res, 200, { ok: true, name: scope ? name.slice(pref.length) : name });
       }
       if (rest === 'raw' && req.method === 'GET') {
-        const name = url.searchParams.get('name') || '';
-        if (!name || /[\\/]/.test(name)) return send(res, 400, { error: 'bad name' });
+        const raw = url.searchParams.get('name') || '';
+        if (!raw || /[\\/]/.test(raw)) return send(res, 400, { error: 'bad name' });
+        const name = scopedName(raw);
         const token = await fbLogin();
         const apiRes = await new Promise((resolve) => {
           const r = httpRequest({ host: '127.0.0.1', port: DOCS_PORT, path: '/api/raw/' + encodeURIComponent(name), method: 'GET',
@@ -394,8 +400,9 @@ export function createNode(options = {}) {
       }
       if (rest === 'share' && req.method === 'POST') {
         const data = await readBody(req);
-        const name = String(data.name || '');
-        if (!name || /[\\/]/.test(name)) return send(res, 400, { error: 'bad name' });
+        const rawShare = String(data.name || '');
+        if (!rawShare || /[\\/]/.test(rawShare)) return send(res, 400, { error: 'bad name' });
+        const name = scopedName(rawShare);
         const out = await fbApi('POST', '/api/share/' + encodeURIComponent(name), { headers: { 'content-type': 'application/json' }, body: '{}' });
         if (out.status !== 200) return send(res, 503, { error: 'share' });
         let row;
@@ -407,11 +414,12 @@ export function createNode(options = {}) {
         const token = await fbLogin();
         shares.set(id, { path: name, token, ts: Date.now() });
         saveShares();
-        return send(res, 200, { ok: true, id, name });
+        return send(res, 200, { ok: true, id, name: rawShare });
       }
       if (rest === 'remove' && req.method === 'DELETE') {
-        const name = url.searchParams.get('name') || '';
-        if (!name || /[\\/]/.test(name)) return send(res, 400, { error: 'bad name' });
+        const raw = url.searchParams.get('name') || '';
+        if (!raw || /[\\/]/.test(raw)) return send(res, 400, { error: 'bad name' });
+        const name = scopedName(raw);
         const out = await fbApi('DELETE', '/api/resources/' + encodeURIComponent(name));
         if (out.status !== 200 && out.status !== 204) return send(res, 404, { error: 'not found' });
         for (const [id, s] of shares) if (s.path === name) shares.delete(id);
@@ -423,7 +431,6 @@ export function createNode(options = {}) {
       return send(res, error.status || 500, { error: 'docs', detail: String(error.message || error).slice(0, 120) });
     }
   }
-  async function handleDocs2(req, res, url, send) { return handleDocs(req, res, url, send); }
   async function handleShare(req, res, url, send, sharePath) {
     try {
       const id = String(sharePath || url.pathname).replace(/^\/f\//, '').split('/')[0];
