@@ -1,1 +1,132 @@
-Ly8gS2Fua2Eg4oCUIGXFn2xlciBhcmFzxLEgc29oYmV0LgovLyBNZXNhamxhciwgaXN0ZWtsZXIgdmUgYXJhbWFsYXIgeWFsbsSxeiBpa2kgY2loYXogYXJhc8SxbmRhIGFrYXIuCi8vIFNpbnlhbCBzdW51Y3VzdSAoUGVlckpTKSBzYWRlY2UgZcWfbGVyaSBidWx1xZ90dXJ1cjsgacOnZXJpayBnw7ZybWV6LgovLyBHZcOnbWnFnyB5YWxuxLF6IGJ1IHRhcmF5xLFjxLFkYSBzYWtsYW7EsXIuCgpjb25zdCAkID0gKHNlbCwgcm9vdCA9IGRvY3VtZW50KSA9PiByb290LnF1ZXJ5U2VsZWN0b3Ioc2VsKTsKY29uc3QgJCQgPSAoc2VsLCByb290ID0gZG9jdW1lbnQpID0+IFsuLi5yb290LnF1ZXJ5U2VsZWN0b3JBbGwoc2VsKV07Cgpjb25zdCBTVE9SRV9LRVkgPSAna2Fua2EudjInOwoKLyogLS0tLS0tLS0tLSB0ZW1hbGFyIC0tLS0tLS0tLS0gKi8KY29uc3QgVEhFTUVTID0gWwogIHsgaWQ6ICd0dXJrdWF6JywgbGFiZWw6ICdUdXJrdWF6JywgY29sb3I6ICcjMGZiM2E4JyB9LAogIHsgaWQ6ICdkZW5peicsIGxhYmVsOiAnRGVuaXonLCBjb2xvcjogJyMwZTdmYTgnIH0sCiAgeyBpZDogJ2dlY2UnLCBsYWJlbDogJ0dlY2UnLCBjb2xvcjogJyMyZGQ0YmYnIH0sCiAgeyBpZDogJ2t1bScsIGxhYmVsOiAnS3VtJywgY29sb3I6ICcjMGQ5NDg4JyB9LAogIHsgaWQ6ICdndWwnLCBsYWJlbDogJ0fDvGwnLCBjb2xvcjogJyNkZTNkODYnIH0sCiAgeyBpZDogJ2xleWxhaycsIGxhYmVsOiAnTGV5bGFrJywgY29sb3I6ICcjOGI1Y2Y2JyB9LAogIHsgaWQ6ICdraXJheicsIGxhYmVsOiAnS2lyYXonLCBjb2xvcjogJyNlMTFkNDgnIH0sCiAgeyBpZDogJ3NlZnRhbGknLCBsYWJlbDogJ8WeZWZ0YWxpJywgY29sb3I6ICcjZjA3MTNhJyB9LApdOwoKLyogLS0tLS0tLS0tLSBhbm9uaW0gYWQgLS0tLS0tLS0tLSAqLwpjb25zdCBBREogPSBbJ21hdmknLCAnc2Vzc2l6JywgJ2dpemxpJywgJ2hpemxpJywgJ3Nha2luJywgJ2RlcmluJywgJ3BhcmxhaycsICd5YWxpbicsICdzZXJpbicsICd5dW11c2FrJ107CmNvbnN0IEFOSU1BTCA9IFsnbWFydGknLCAnc2FoaW4nLCAndGlsa2knLCAnYmF5a3VzJywgJ3Zhc2FrJywgJ2t1bmR1eicsICdraXJwaScsICd5dW51cycsICdnZXlpaycsICdrYXJ0YWwnXTsKCmNvbnN0IHBpY2sgPSAobGlzdCkgPT4gbGlzdFtNYXRoLmZsb29yKE1hdGgucmFuZG9tKCkgKiBsaXN0Lmxlbmd0aCldOwoKZnVuY3Rpb24gcmFuZG9tTmFtZSgpIHsKICBjb25zdCBuID0gMTAgKyBNYXRoLmZsb29yKE1hdGgucmFuZG9tKCkgKiA4OSk7CiAgcmV0dXJuIGAke3BpY2soQURKKX0tJHtwaWNrKEFOSU1BTCl9LSR7bn1gOwp9CgpmdW5jdGlvbiByYW5kb21GaW5nZXJwcmludCgpIHsKICBjb25zdCBieXRlcyA9IG5ldyBVaW50OEFycmF5KDgpOwogIGNyeXB0by5nZXRSYW5kb21WYWx1ZXMoYnl0ZXMpOwogIGNvbnN0IGhleCA9IFsuLi5ieXRlc10ubWFwKChiKSA9PiBiLnRvU3RyaW5nKDE2KS5wYWRTdGFydCgyLCAnMCcpKS5qb2luKCcnKS50b1VwcGVyQ2FzZSgpOwogIHJldHVybiBoZXgubWF0Y2goLy57NH0vZykuam9pbignICcpOwp9CgovKiAtLS0tLS0tLS0tIGRpbCAtLS0tLS0tLS0tICovCmNvbnN0IExBTkdTID0gewogIHRyOiB7IHNob3J0OiAnVFInLCBmbGFnOiAn8J+HufCfh7cnLCBuYW1lOiAnVMO8cmvDp2UnLCBjb3VudHJ5OiAnVMO8cmtpeWUnIH0sCiAgZW46IHsgc2hvcnQ6ICdFTicsIGZsYWc6ICfwn4es8J+HpycsIG5hbWU6ICdFbmdsaXNoJywgY291bnRyeTogJ1VuaXRlZCBLaW5nZG9tJyB9LAogIGZyOiB7IHNob3J0OiAnRlInLCBmbGFnOiAn8J+Hq/Cfh7cnLCBuYW1lOiAnRnJhbsOnYWlzJywgY291bnRyeTogJ0ZyYW5jZScgfSwKfTsKCi8qIEFyYXnDvHogbWV0aW5sZXJpOiBhbmFodGFyID0gVMO8cmvDp2Uga2F5bmFrIG1ldGluLCBkZcSfZXIgPSBzZcOnaWxlbiBkaWxkZWtpIGthcsWfxLFsxLHEn8SxLiAqLwpjb25zdCBJMThOID0gewogIGVuOiB7CiAgICAnS2Fua2Eg4oCUIGXFn2xlciBhcmFzxLEgc29oYmV0JzogJ0thbmthIOKAlCBwZWVyLXRvLXBlZXIgY2hhdCcsCiAgICAnQW5vbmltIMK3IEfDvHZlbmxpIMK3IEXFn2xlciBhcmFzxLEnOiAnQW5vbnltb3VzIMK3IFNlY3VyZSDCtyBQZWVyLXRvLXBlZXInLAogICAgJ1RlbGVmb24gbnVtYXJhc8SxIGlzdGVtZXouIEFub25pbSBraW1sacSfaW5sZSBzb2hiZXQgZXQsIGfDtnLDvG50w7xsw7wgdmUgc2VzbGkgZ8O2csO8xZ8uJzogJ05vIHBob25lIG51bWJlciBuZWVkZWQuIENoYXQgd2l0aCB5b3VyIGFub255bW91cyBpZGVudGl0eSBhbmQgbWFrZSB2aWRlbyBhbmQgdm9pY2UgY2FsbHMuJywKICAgICdBbm9uaW0ga2F5xLF0JzogJ0Fub255bW91cyBzaWduLXVwJywKICAgICdUZWxlZm9uIG51bWFyYXPEsSBpc3RlbWV6LiBBbm9uaW0gYmlsZ2lsZXJsZSBiYcWfbGEuJzogJ05vIHBob25lIG51bWJlciBuZWVkZWQuIFN0YXJ0IHdpdGggYW5vbnltb3VzIGRldGFpbHMuJywKICAgICdTb2hiZXQgJiBnw7Zyw7zFn21lJzogJ0NoYXQgJiBjYWxscycsCiAgICAnWWF6xLFsxLEgc29oYmV0LCBnw7Zyw7xudMO8bMO8IHZlIHNlc2xpIGfDtnLDvMWfbWVsZXIuJzogJ1RleHQgY2hhdCwgdmlkZW8gYW5kIHZvaWNlIGNhbGxzLicsCiAgICAnU29zeWFsIEFrxLHFnyc6ICdTb2NpYWwgRmVlZCcsCiAgICAnS2Fua2FubGEgVGlrVG9rLCBZb3VUdWJlLCBJbnN0YWdyYW0sIEZhY2Vib29rIHZlIFggdmlkZW9sYXLEsW7EsSBwYXlsYcWfLic6ICdTaGFyZSBUaWtUb2ssIFlvdVR1YmUsIEluc3RhZ3JhbSwgRmFjZWJvb2sgYW5kIFggdmlkZW9zIHdpdGggeW91ciBidWRkeS4nLAogICAgJ0JlbGdlbGVyJzogJ0RvY3VtZW50cycsCiAgICAnUERGLCB2aWRlbyB2ZSBBUEsgZG9zeWFsYXLEsW7EsSDDvGNyZXRzaXogYnVsdXQgaGl6bWV0aXlsZSBzYWtsYS4nOiAnU3RvcmUgUERGLCB2aWRlbyBhbmQgQVBLIGZpbGVzIHdpdGggdGhlIGZyZWUgY2xvdWQgc2VydmljZS4nLAogICAgJ0dpemxpbGlrICYgZmF2b3JpbGVyJzogJ1ByaXZhY3kgJiBmYXZvcml0ZXMnLAogICAgJ1NvaGJldGxlcmkgUElOIGlsZSBnaXpsZSwgc2V2ZGlrbGVyaW5pIGZhdm9yaXllIGVrbGUuJzogJ0hpZGUgY2hhdHMgd2l0aCBhIFBJTiBhbmQgYWRkIGZhdm9yaXRlcy4nLAogICAgJ3RhcmFmxLFuZGFuIMO8cmV0aWxtacWfdGlyLic6ICdtYWRlIHRoaXMgYXBwLicsCiAgICAnS29weWFsYW1hIHN1w6d0dXIuJzogJ0NvcHlpbmcgaXMgYSBjcmltZS4nLAogICAgIkthbmthJ3lhIGhvxZ8gZ2VsZGluIjogJ1dlbGNvbWUgdG8gS2Fua2EnLAogICAgJ0tpbWxpayBiaXIgYW5haHRhciDDp2lmdGlkaXIuIFN1bnVjdSB5b2t0dXIuIEFkxLFuIGF5bsSxIHphbWFuZGEgYWRyZXNpbmRpcjsgYmHFn2thIGJpcmkgYXluxLEgYWTEsSBrdWxsYW7EsXlvcnNhIHNhbmEgdWxhxZ9hbWF6Lic6ICdZb3VyIGlkZW50aXR5IGlzIGEga2V5IHBhaXIuIFRoZXJlIGlzIG5vIHNlcnZlci4gWW91ciBuYW1lIGlzIGFsc28geW91ciBhZGRyZXNzOyBpZiBzb21lb25lIGVsc2UgdXNlcyB0aGUgc2FtZSBuYW1lLCB0aGV5IGNhbm5vdCByZWFjaCB5b3UuJywKICAgICdBbm9uaW0ga3VsbGFuxLFjxLEgYWTEsSc6ICdBbm9ueW1vdXMgdXNlcm5hbWUnLAogICAgJ1Bhcm1hayBpemkgKGNpaGF6IGFuYWh0YXLEsSknOiAnRmluZ2VycHJpbnQgKGRldmljZSBrZXkpJywKICAgICdUZW1hJzogJ1RoZW1lJywKICAgICdCYcWfbGEnOiAnU3RhcnQnLAogICAgJ1ZlcmlsZXIgeWFsbsSxeiBidSBjaWhhemRhIGthbMSxci4gU29oYmV0bGVyIHN1bnVjdXlhIHlhesSxbG1hei4nOiAnRGF0YSBzdGF5cyBvbiB0aGlzIGRldmljZSBvbmx5LiBDaGF0cyBhcmUgbm90IHdyaXR0ZW4gdG8gYSBzZXJ2ZXIuJywKICAgICdBUEsgaW5kaXIgwrcgQW5kcm9pZCAodjIuMTcpJzogJ0Rvd25sb2FkIEFQSyDCtyBBbmRyb2lkICh2Mi4xNyknLAogICAgJ1NvaGJldGxlcic6ICdDaGF0cycsCiAgICAnTWVkeWEnOiAnTWVkaWEnLAogICAgJ2t1bGxhbsSxY8SxIGFkxLEgeWF6JzogJ3R5cGUgYSB1c2VybmFtZScsCiAgICAnZ8O2csO8xZ9tZSBhw6fEsWsnOiAnY2FsbCBsaXZlJywKICAgICdiZWtsZW5peW9yJzogJ3dhaXRpbmcnLAogICAgJ2JhxJ9sYW7EsXlvcic6ICdjb25uZWN0aW5nJywKICAgICdiYcSfbGFuxLF5b3LigKYnOiAnY29ubmVjdGluZ+KApicsCiAgICAnYWQga3VsbGFuxLFtZGEnOiAnbmFtZSBpbiB1c2UnLAogICAgJ2JhxJ9sYW50xLEgaGF0YXPEsSc6ICdjb25uZWN0aW9uIGVycm9yJywKICAgICfEsHN0ZWtsZXInOiAnUmVxdWVzdHMnLAogICAgJ0tpxZ9pbGVyJzogJ0NvbnRhY3RzJywKICAgICdHaXpsaSBzb2hiZXRsZXInOiAnSGlkZGVuIGNoYXRzJywKICAgICdTb2hiZXRlIHV6dW4gYmFzOiBmYXZvcmkgdmV5YSBnaXpsZSc6ICdMb25nLXByZXNzIGEgY2hhdDogZmF2b3JpdGUgb3IgaGlkZScsCiAgICAnVGVtYWxhcic6ICdUaGVtZXMnLAogICAgJ0F5YXJsYXInOiAnU2V0dGluZ3MnLAogICAgJ0RpbCc6ICdMYW5ndWFnZScsCiAgICAnUmVuayc6ICdDb2xvdXInLAogICAgJ1Nlw6d0acSfaW4gZGlsIHTDvG0gZWtyYW5sYXJkYSBnZcOnZXJsaSBvbHVyIHZlIGJ1IGNpaGF6ZGEgc2FrbGFuxLFyLic6ICdUaGUgbGFuZ3VhZ2UgeW91IHBpY2sgYXBwbGllcyB0byBhbGwgc2NyZWVucyBhbmQgaXMgc2F2ZWQgb24gdGhpcyBkZXZpY2UuJywKICAgICdQcm9maWxpIGTDvHplbmxlJzogJ0VkaXQgcHJvZmlsZScsCiAgICAnR8O2csO8bmVuIGFkIHZlIGZvdG/En3JhZic6ICdEaXNwbGF5IG5hbWUgYW5kIHBob3RvJywKICAgICdCaWxkaXJpbWxlcmkgYcOnJzogJ1R1cm4gb24gbm90aWZpY2F0aW9ucycsCiAgICAnS2FwYWzEsXlrZW4gbWVzYWogaGFiZXIgdmVyJzogJ0FsZXJ0IGZvciBtZXNzYWdlcyB3aGVuIGNsb3NlZCcsCiAgI
+// Kanka — eşler arası sohbet.
+// Mesajlar, istekler ve aramalar yalnız iki cihaz arasında akar.
+// Sinyal sunucusu (PeerJS) sadece eşleri buluşturur; içerik görmez.
+// Geçmiş yalnız bu tarayıcıda saklanır.
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+
+const STORE_KEY = 'kanka.v2';
+
+/* ---------- temalar ---------- */
+const THEMES = [
+  { id: 'turkuaz', label: 'Turkuaz', color: '#0fb3a8' },
+  { id: 'deniz', label: 'Deniz', color: '#0e7fa8' },
+  { id: 'gece', label: 'Gece', color: '#2dd4bf' },
+  { id: 'kum', label: 'Kum', color: '#0d9488' },
+  { id: 'gul', label: 'Gül', color: '#de3d86' },
+  { id: 'leylak', label: 'Leylak', color: '#8b5cf6' },
+  { id: 'kiraz', label: 'Kiraz', color: '#e11d48' },
+  { id: 'seftali', label: 'Şeftali', color: '#f0713a' },
+];
+
+/* ---------- anonim ad ---------- */
+const ADJ = ['mavi', 'sessiz', 'gizli', 'hizli', 'sakin', 'derin', 'parlak', 'yalin', 'serin', 'yumusak'];
+const ANIMAL = ['marti', 'sahin', 'tilki', 'baykus', 'vasak', 'kunduz', 'kirpi', 'yunus', 'geyik', 'kartal'];
+
+const pick = (list) => list[Math.floor(Math.random() * list.length)];
+
+function randomName() {
+  const n = 10 + Math.floor(Math.random() * 89);
+  return `${pick(ADJ)}-${pick(ANIMAL)}-${n}`;
+}
+
+function randomFingerprint() {
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  const hex = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+  return hex.match(/.{4}/g).join(' ');
+}
+
+/* ---------- dil ---------- */
+const LANGS = {
+  tr: { short: 'TR', flag: '🇹🇷', name: 'Türkçe', country: 'Türkiye' },
+  en: { short: 'EN', flag: '🇬🇧', name: 'English', country: 'United Kingdom' },
+  fr: { short: 'FR', flag: '🇫🇷', name: 'Français', country: 'France' },
+};
+
+/* Arayüz metinleri: anahtar = Türkçe kaynak metin, değer = seçilen dildeki karşılığı. */
+const I18N = {
+  en: {
+    'Kanka — eşler arası sohbet': 'Kanka — peer-to-peer chat',
+    'Anonim · Güvenli · Eşler arası': 'Anonymous · Secure · Peer-to-peer',
+    'Telefon numarası istemez. Anonim kimliğinle sohbet et, görüntülü ve sesli görüş.': 'No phone number needed. Chat with your anonymous identity and make video and voice calls.',
+    'Anonim kayıt': 'Anonymous sign-up',
+    'Telefon numarası istemez. Anonim bilgilerle başla.': 'No phone number needed. Start with anonymous details.',
+    'Sohbet & görüşme': 'Chat & calls',
+    'Yazılı sohbet, görüntülü ve sesli görüşmeler.': 'Text chat, video and voice calls.',
+    'Sosyal Akış': 'Social Feed',
+    'Kankanla TikTok, YouTube, Instagram, Facebook ve X videolarını paylaş.': 'Share TikTok, YouTube, Instagram, Facebook and X videos with your buddy.',
+    'Belgeler': 'Documents',
+    'PDF, video ve APK dosyalarını ücretsiz bulut hizmetiyle sakla.': 'Store PDF, video and APK files with the free cloud service.',
+    'Gizlilik & favoriler': 'Privacy & favorites',
+    'Sohbetleri PIN ile gizle, sevdiklerini favoriye ekle.': 'Hide chats with a PIN and add favorites.',
+    'tarafından üretilmiştir.': 'made this app.',
+    'Kopyalama suçtur.': 'Copying is a crime.',
+    "Kanka'ya hoş geldin": 'Welcome to Kanka',
+    'Kimlik bir anahtar çiftidir. Sunucu yoktur. Adın aynı zamanda adresindir; başka biri aynı adı kullanıyorsa sana ulaşamaz.': 'Your identity is a key pair. There is no server. Your name is also your address; if someone else uses the same name, they cannot reach you.',
+    'Anonim kullanıcı adı': 'Anonymous username',
+    'Parmak izi (cihaz anahtarı)': 'Fingerprint (device key)',
+    'Tema': 'Theme',
+    'Başla': 'Start',
+    'Veriler yalnız bu cihazda kalır. Sohbetler sunucuya yazılmaz.': 'Data stays on this device only. Chats are not written to a server.',
+    'APK indir · Android (v2.17)': 'Download APK · Android (v2.17)',
+    'Sohbetler': 'Chats',
+    'Medya': 'Media',
+    'kullanıcı adı yaz': 'type a username',
+    'görüşme açık': 'call live',
+    'bekleniyor': 'waiting',
+    'bağlanıyor': 'connecting',
+    'bağlanıyor…': 'connecting…',
+    'ad kullanımda': 'name in use',
+    'bağlantı hatası': 'connection error',
+    'İstekler': 'Requests',
+    'Kişiler': 'Contacts',
+    'Gizli sohbetler': 'Hidden chats',
+    'Sohbete uzun bas: favori veya gizle': 'Long-press a chat: favorite or hide',
+    'Temalar': 'Themes',
+    'Ayarlar': 'Settings',
+    'Dil': 'Language',
+    'Renk': 'Colour',
+    'Seçtiğin dil tüm ekranlarda geçerli olur ve bu cihazda saklanır.': 'The language you pick applies to all screens and is saved on this device.',
+    'Profili düzenle': 'Edit profile',
+    'Görünen ad ve fotoğraf': 'Display name and photo',
+    'Bildirimleri aç': 'Turn on notifications',
+    'Kapalıyken mesaj haber ver': 'Alert for messages when closed',
+    'Bildirimi dene': 'Test notification',
+    'Deneme bildirimi gönder': 'Send a test notification',
+    'Arka planda çalışma izni': 'Background permission',
+    'Pil izni ver, bildirimler kesilmesin': 'Allow battery use so alerts keep coming',
+    'APK indir': 'Download APK',
+    'Android uygulaması (v2.17)': 'Android app (v2.17)',
+    'Paylaş': 'Share',
+    'Bağlantıyı arkadaşına gönder': 'Send the link to a friend',
+    'Çıkış yap': 'Log out',
+    'Bu cihazdan çık': 'Leave this device',
+    'Solda bir kullanıcı adı ara, arkadaşlık isteği gönder. Sohbet ve arama doğrudan iki cihaz arasında kurulur.': 'Search a username on the left and send a friend request. Chat and calls go directly between two devices.',
+    'Konferans aç': 'Open conference',
+    'doğrudan bağlantı': 'direct connection',
+    'Sohbet': 'Chat',
+    'Bilgi': 'Info',
+    'Mesajı düzenliyorsun': 'Editing message',
+    'Vazgeç': 'Cancel',
+    'Yanıt:': 'Reply:',
+    'Gönder': 'Send',
+    'Kaydet': 'Save',
+    'Sesli mesaj': 'Voice message',
+    'Sesli mesaj kaydet': 'Record voice message',
+    'Sesli ara': 'Voice call',
+    'Görüntülü ara': 'Video call',
+    'Sohbet menüsü': 'Chat menu',
+    'Dosya ekle': 'Attach file',
+    'Kamera': 'Camera',
+    'Geri': 'Back',
+    '📷 Fotoğraf çek': '📷 Take photo',
+    '🎥 Video çek': '🎥 Record video',
+    'Ses kaydı… (en fazla 90 sn)': 'Recording… (max 90 s)',
+    'İptal': 'Cancel',
+    'Ekle': 'Add',
+    'Video sessiz başlar; sesi videonun içinden açabilirsin.': 'Video starts muted; you can turn the sound on inside the video.',
+    'yalnız bu cihazda': 'this device only',
+    'Liste': 'List',
+    'Mesajlar yalnız iki cihazda saklanır. Sunucuda kopya yoktur. Bağlantı WebRTC ile şifrelenir.': 'Messages are stored on the two devices only. There is no c
