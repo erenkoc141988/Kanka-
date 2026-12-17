@@ -2112,6 +2112,45 @@ button {
   cursor: pointer;
   flex: none;
 }
+.feed-share {
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 4px 9px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  flex: none;
+  white-space: nowrap;
+}
+.feed-share:hover { color: var(--accent-strong); border-color: var(--accent); }
+.feed-share-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 18px 0 20px;
+  max-height: 45vh;
+  overflow-y: auto;
+}
+.feed-share-pick {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(234, 250, 247, .18);
+  background: rgba(234, 250, 247, .06);
+  color: #eafaf7;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.feed-share-pick:hover:not(:disabled) { border-color: var(--accent); background: rgba(234, 250, 247, .12); }
+.feed-share-pick:disabled { opacity: .45; cursor: default; }
+.feed-share-pick small { font-size: 11px; opacity: .8; }
 .feed-open:hover { color: var(--accent-strong); border-color: var(--accent); }
 .feed-remove:hover { color: var(--danger); border-color: var(--danger); }
 .feed-frame {

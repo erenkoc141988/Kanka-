@@ -298,6 +298,7 @@ const I18N = {
     '🤍 Beğen': '🤍 Like',
     'Aç ↗': 'Open ↗',
     'Kaldır': 'Remove',
+    "Kanka'na paylaş": 'Share with a friend',
     'Yorum yaz…': 'Write a comment…',
     'Yorum yaz': 'Write a comment',
     'Henüz video yok': 'No videos yet',
@@ -612,6 +613,7 @@ const I18N = {
     '🤍 Beğen': "🤍 J'aime",
     'Aç ↗': 'Ouvrir ↗',
     'Kaldır': 'Retirer',
+    "Kanka'na paylaş": 'Partager avec un ami',
     'Yorum yaz…': 'Écrire un commentaire…',
     'Yorum yaz': 'Écrire un commentaire',
     'Henüz video yok': 'Aucune vidéo',
@@ -6400,7 +6402,12 @@ function feedPostElement(friend, post) {
   open.target = '_blank';
   open.rel = 'noopener noreferrer';
   open.textContent = 'Aç ↗';
-  head.append(badge, author, open);
+  const share = document.createElement('button');
+  share.type = 'button';
+  share.className = 'feed-share';
+  share.textContent = localize("Kanka'na paylaş");
+  share.addEventListener('click', () => openFeedShare(friend, post.id));
+  head.append(badge, author, open, share);
   if (post.from === state.me.name) {
     const remove = document.createElement('button');
     remove.type = 'button';
@@ -6562,6 +6569,74 @@ function removeFeedPost(friend, postId) {
   saveFeed(friend);
   removeFeedCard(friend, postId);
   feedSend(friend, { id: crypto.randomUUID(), kind: 'feed-delete', postId }).catch(() => {});
+}
+
+/* Kartı "Kanka'na paylaş": kişi seç, video o sohbetin akışına eklenir. */
+function closeFeedShare() {
+  const box = $('#feed-share-modal');
+  if (box) box.hidden = true;
+  state.feedShare = null;
+}
+function openFeedShare(friend, postId) {
+  const post = feedPost(friend, postId);
+  const box = $('#feed-share-modal');
+  if (!post || !box) return;
+  const info = socialUrlInfo(post.url);
+  const url = info ? info.href : post.url;
+  const choices = state.friends.filter((f) => f && f !== state.me.name && f !== friend);
+  if (!choices.length) {
+    toast('Başka kankan yok');
+    return;
+  }
+  state.feedShare = { url, from: friend, name: post.name };
+  const list = $('#feed-share-list');
+  list.innerHTML = '';
+  choices.forEach((name) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'feed-share-pick';
+    btn.disabled = feedFor(name).some((p) => p.url === url);
+    const label = document.createElement('strong');
+    label.textContent = (friendProfile(name) && friendProfile(name).alias) || name;
+    btn.append(label);
+    if (btn.disabled) {
+      const tag = document.createElement('small');
+      tag.textContent = 'akışta var';
+      btn.append(tag);
+    }
+    btn.addEventListener('click', () => shareFeedPostTo(name));
+    list.append(btn);
+  });
+  box.hidden = false;
+}
+function shareFeedPostTo(target) {
+  const share = state.feedShare;
+  if (!share || !target || target === state.me.name) return;
+  const info = socialUrlInfo(share.url);
+  if (!info) { closeFeedShare(); return; }
+  const list = feedFor(target);
+  if (list.some((p) => p.url === info.href)) {
+    toast(`${target === state.peerName ? 'Bu sohbetin' : 'Seçtiğin sohbetin'} akışında zaten var`);
+    closeFeedShare();
+    return;
+  }
+  const post = {
+    id: crypto.randomUUID(),
+    from: state.me.name,
+    url: info.href,
+    name: state.profile.alias || state.me.name,
+    ts: Date.now(),
+    comments: [],
+    likes: [],
+    reactions: {},
+  };
+  list.unshift(post);
+  saveFeed(target);
+  if (state.peerName === target && feedPanelActive()) prependFeedPost(target, post);
+  const profile = friendProfile(target);
+  toast(`${(profile && profile.alias) || target} sohbetine eklendi`);
+  closeFeedShare();
+  feedSend(target, { id: post.id, kind: 'feed-post', url: post.url, ts: post.ts, name: post.name }).catch(() => {});
 }
 
 async function addFeedLink() {
@@ -7207,6 +7282,10 @@ function bindAppEvents() {
 
   $('#request-accept').addEventListener('click', acceptRequest);
   $('#request-reject').addEventListener('click', rejectRequest);
+  $('#feed-share-cancel').addEventListener('click', closeFeedShare);
+  $('#feed-share-modal').addEventListener('click', (event) => {
+    if (event.target === event.currentTarget) closeFeedShare();
+  });
   $('#incoming-accept').addEventListener('click', acceptIncoming);
   $('#incoming-reject').addEventListener('click', rejectIncoming);
   $('#push-btn').addEventListener('click', enablePush);
