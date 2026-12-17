@@ -1,1 +1,2 @@
-Ly8gS2Fua2Eg4oCUIGXFn2xlciBhcmFzxLEgc29oYmV0LgovLyBNZXNhamxhciwgaXN0ZWtsZXIgdmUgYXJhbWFsYXIgeWFsbsSx
+// Kanka — eşler arası sohbet.
+// Mesajlar, istekler ve aramalar yalnı
