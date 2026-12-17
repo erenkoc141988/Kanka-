@@ -1844,6 +1844,7 @@ function loadPeer() {
     const saved = JSON.parse(localStorage.getItem(DHT_KEY(me.name)) || 'null');
     if (saved && saved.entity && saved.listKey) {
       me.entity = saved.entity;
+      me.dirId = saved.dirId || '';
       me.session = saved.session;
       me.listKey = saved.listKey;
       me.inbox = saved.inbox || [];
@@ -1864,7 +1865,7 @@ function savePeer() {
   const me = state.me;
   if (!me.entity || !me.listKey) return;
   localStorage.setItem(DHT_KEY(me.name), JSON.stringify({
-    entity: me.entity, session: me.session, listKey: me.listKey, inbox: me.inbox,
+    entity: me.entity, dirId: me.dirId, session: me.session, listKey: me.listKey, inbox: me.inbox,
     slots: me.slots, slotNext: me.slotNext, slotTop: me.slotTop,
     delivered: me.delivered.slice(-800),
   }));
@@ -1882,10 +1883,12 @@ async function ensureIdentity() {
   me.listKey = me.listKey || await DHT.newListKey();
   me.session = me.session || DHT.toB64(crypto.getRandomValues(new Uint8Array(32)));
   me.listKey.entity = me.entity;
+  me.dirId = await DHT.hex('kanka.dir.v2|' + me.name);
   savePeer();
   try {
     await DHT.writeDir(me.name, me.entity, me.pub, await DHT.hex(`kanka.dir|${me.name}|${me.entity}`));
     await DHT.writeList(me, me.inbox, 0);
+    await DHT.writeList({ ...me, entity: me.dirId, listKey: me.listKey }, me.inbox, 0);
     await registerSection(me);
   } catch (error) { /* ağ yoksa sonraki turda */ }
   savePeer();
@@ -1935,6 +1938,8 @@ async function identityTick(force = false) {
     }
     const list = await DHT.readList(me.entity);
     if (!list || !list.ok) await DHT.writeList(me, me.inbox, 0);
+    const docs = await DHT.readList(me.dirId);
+    if (!docs || !docs.ok || !docs.pub || docs.pub.x !== me.listKey.pub.x) await DHT.writeList({ ...me, entity: me.dirId, listKey: me.listKey }, me.inbox, 0);
   } catch (error) { /* sonraki tur */ }
 }
 
@@ -6027,7 +6032,7 @@ function renderDocs(friend) {
 }
 
 /* ---------- bulut dosyaları (Kanka sunucusundaki FileBrowser) ---------- */
-let cloudDocs = { files: [], busy: false };
+let cloudDocs = { files: [], busy: false, okNow: false };
 
 function cloudDocKey() {
   return `kanka.docs.key.${state.me && state.me.name ? state.me.name : 'anon'}`;
@@ -6211,10 +6216,22 @@ async function cloudDocsFetch(path, options = {}, timeout = 30000) {
       }
       return headers;
     };
+    const signedHeaders = async () => {
+      const headers = { ...(options.headers || {}) };
+      const me = state.me;
+      const ts = Date.now();
+      const sig = await cloudDocsSign(method, path, ts);
+      if (sig && me) {
+        headers['x-kanka-entity'] = me.name;
+        headers['x-kanka-ts'] = String(ts);
+        headers['x-kanka-sig'] = sig;
+      }
+      return headers;
+    };
     let res = await fetch(cloudDocsBase() + path, { ...options, method, headers: await makeHeaders(), signal: controller.signal });
-    // Sunucu saati kaymışsa imza geçersiz olur: bir kez daha dene.
-    if (res.status === 403 && !cloudDocsKey()) {
-      res = await fetch(cloudDocsBase() + path, { ...options, method, headers: await makeHeaders(), signal: controller.signal });
+    // 403: eski anahtar yanlış olabilir ya da sunucu saati kaymıştır. İmzalı istekle bir kez daha dene.
+    if (res.status === 403) {
+      res = await fetch(cloudDocsBase() + path, { ...options, method, headers: await signedHeaders(), signal: controller.signal });
     }
     return res;
   } finally {
@@ -6223,10 +6240,13 @@ async function cloudDocsFetch(path, options = {}, timeout = 30000) {
 }
 
 async function cloudDocsCheck() {
+  cloudDocs.okNow = false;
   try {
-    const res = await fetch(cloudDocsBase() + '/docs/check', { method: 'POST' });
+    const res = await cloudDocsFetch('/docs/check', { method: 'POST' }, 15000);
     const data = await res.json().catch(() => ({}));
     cloudDocs.ok = Boolean(data && data.ok);
+    cloudDocs.okNow = true;
+    if (cloudDocs.ok && cloudDocsKey()) { try { localStorage.removeItem(cloudDocKey()); } catch (error) { /* yok */ } }
     cloudDocs.legacy = data && data.legacy !== false;
   } catch (error) { cloudDocs.ok = false; }
   rerenderDocsForCloud();
