@@ -1,2 +1,72 @@
 name: Kanka dosya onar
- #;//tmp/wf.mode
+
+# kanka/.b64/00 + p00..p45 -> kanka/app.js
+# kanka/.cssb/q00..q10     -> kanka/styles.css
+# iki akis da sha256 + boyut dogrular, dosyayi yazar, parca klasorlerini siler.
+
+on:
+  push:
+    paths:
+      - 'kanka/.b64/**'
+      - 'kanka/.cssb/**'
+      - '.github/workflows/kanka-app-fix.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: app.js ve styles.css yaz, dogrula
+        run: |
+          node - <<'NODE'
+          const fs = require('fs');
+          const zlib = require('zlib');
+          const crypto = require('crypto');
+          const path = require('path');
+          const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
+
+          if (fs.existsSync('kanka/.b64/00')) {
+            const parts = [fs.readFileSync('kanka/.b64/00')];
+            for (let i = 0; i < 46; i++) parts.push(fs.readFileSync(path.join('kanka/.b64', 'p' + String(i).padStart(2, '0'))));
+            const gz = Buffer.concat(parts);
+            if (gz.length !== 75263) throw new Error('app gzip boyut: ' + gz.length);
+            const app = zlib.gunzipSync(gz);
+            const h = sha(app);
+            if (h !== 'c695a2ab5026c9c74c8ce536ec5aa5b6c3a63252700087b6d599b46308523145') throw new Error('app sha: ' + h);
+            if (app.length !== 298517) throw new Error('app boyut: ' + app.length);
+            fs.writeFileSync('kanka/app.js', app);
+            console.log('app.js yazildi', app.length, h);
+          } else {
+            console.log('app.js: parca yok, atlandi');
+          }
+
+          if (fs.existsSync('kanka/.cssb/q00')) {
+            const parts = [];
+            for (let i = 0; i < 11; i++) parts.push(fs.readFileSync(path.join('kanka/.cssb', 'q' + String(i).padStart(2, '0'))));
+            const gz = Buffer.concat(parts);
+            if (gz.length !== 11856) throw new Error('css gzip boyut: ' + gz.length);
+            const css = zlib.gunzipSync(gz);
+            const h = sha(css);
+            if (h !== 'a3d8740f399e07332e72b85ca2536f1b741c9593c84dc776d25e6f24ec6db0d6') throw new Error('css sha: ' + h);
+            if (css.length !== 61704) throw new Error('css boyut: ' + css.length);
+            if (css.indexOf('.mic-btn .mic-ico') < 0) throw new Error('css icerik yok');
+            fs.writeFileSync('kanka/styles.css', css);
+            console.log('styles.css yazildi', css.length, h);
+          } else {
+            console.log('styles.css: parca yok, atlandi');
+          }
+          NODE
+
+      - name: Temizlik ve commit
+        run: |
+          rm -rf kanka/.b64 kanka/.cssb kanka/.push
+          git config user.name "kanka-bot"
+          git config user.email "kanka-bot@users.noreply.github.com"
+          git add -A kanka/app.js kanka/styles.css kanka/.b64 kanka/.cssb kanka/.push
+          git commit -m "ses simgesi: styles.css onarildi" || true
+          git push
