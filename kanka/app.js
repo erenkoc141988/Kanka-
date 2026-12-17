@@ -6061,14 +6061,28 @@ function renderCloudDocs(container) {
   head.className = 'doc-cloud-head';
   const title = document.createElement('strong');
   title.textContent = '☁ Bulut';
-  const key = cloudDocsKey();
   const badge = document.createElement('span');
   badge.className = 'badge';
-  badge.textContent = key ? 'bağlı' : 'anahtar gerek';
+  badge.textContent = cloudDocs.ok === true ? 'bağlı' : cloudDocs.ok === false ? 'bağlantı yok' : 'bağlanıyor…';
   head.append(title, badge);
   box.append(head);
 
-  if (!key) {
+  if (!cloudDocs.ok && cloudDocsKey()) {
+    const drop = document.createElement('button');
+    drop.type = 'button';
+    drop.className = 'btn ghost';
+    drop.textContent = 'Anahtarı sil';
+    drop.addEventListener('click', () => {
+      try { localStorage.removeItem(cloudDocKey()); } catch (error) { /* yok */ }
+      cloudDocs.files = [];
+      cloudDocs.error = '';
+      cloudDocs.ok = undefined;
+      rerenderDocsForCloud();
+    });
+    box.append(drop);
+  }
+
+  if (!cloudDocs.ok && !cloudDocsKey() && cloudDocs.legacy !== false) {
     const form = document.createElement('div');
     form.className = 'doc-cloud-key';
     const input = document.createElement('input');
@@ -6124,7 +6138,7 @@ function renderCloudDocs(container) {
   refresh.disabled = cloudDocs.busy;
   refresh.addEventListener('click', () => loadCloudDocs(true));
   bar.append(pick, upload, refresh);
-  box.append(bar);
+  if (cloudDocs.ok) box.append(bar);
 
   if (cloudDocs.error) {
     const err = document.createElement('small');
@@ -6132,7 +6146,7 @@ function renderCloudDocs(container) {
     err.textContent = cloudDocs.error;
     box.append(err);
   }
-  if (!cloudDocs.files.length) {
+  if (cloudDocs.ok && !cloudDocs.files.length) {
     const empty = document.createElement('small');
     empty.textContent = cloudDocs.busy ? 'Yükleniyor…' : 'Bulutta dosya yok';
     box.append(empty);
@@ -6170,30 +6184,56 @@ function renderCloudDocs(container) {
   container.append(box);
 }
 
+/* Bulut girişi: kullanıcı adı adına kayıtlı açık anahtarla imzalanır (kasa kaydı).
+   Cihaz anahtarı bu cihazda kalır; sunucu yalnız imzayı doğrular. */
+async function cloudDocsSign(method, path, ts) {
+  const me = state.me;
+  if (!me || !me.name || !me.entity || !me.listKey || !DHT || !DHT.sign) return null;
+  return DHT.sign(me.listKey, `kanka-docs|${method}|${path}|${ts}`);
+}
+
 async function cloudDocsFetch(path, options = {}, timeout = 30000) {
-  const key = cloudDocsKey();
-  if (!key) throw new Error('no key');
+  const method = String(options.method || 'GET').toUpperCase();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   try {
-    const headers = { ...(options.headers || {}), 'x-docs-key': key };
-    return await fetch(cloudDocsBase() + path, { ...options, headers, signal: controller.signal });
+    const me = state.me;
+    const makeHeaders = async () => {
+      const headers = { ...(options.headers || {}) };
+      const key = cloudDocsKey();
+      if (key) { headers['x-docs-key'] = key; return headers; }
+      const ts = Date.now();
+      const sig = await cloudDocsSign(method, path, ts);
+      if (sig && me) {
+        headers['x-kanka-entity'] = me.name;
+        headers['x-kanka-ts'] = String(ts);
+        headers['x-kanka-sig'] = sig;
+      }
+      return headers;
+    };
+    let res = await fetch(cloudDocsBase() + path, { ...options, method, headers: await makeHeaders(), signal: controller.signal });
+    // Sunucu saati kaymışsa imza geçersiz olur: bir kez daha dene.
+    if (res.status === 403 && !cloudDocsKey()) {
+      res = await fetch(cloudDocsBase() + path, { ...options, method, headers: await makeHeaders(), signal: controller.signal });
+    }
+    return res;
   } finally {
     clearTimeout(timer);
   }
 }
 
 async function cloudDocsCheck() {
-  if (!cloudDocsKey()) return;
   try {
-    const res = await cloudDocsFetch('/docs/check', { method: 'POST' }, 8000);
+    const res = await fetch(cloudDocsBase() + '/docs/check', { method: 'POST' });
     const data = await res.json().catch(() => ({}));
     cloudDocs.ok = Boolean(data && data.ok);
+    cloudDocs.legacy = data && data.legacy !== false;
   } catch (error) { cloudDocs.ok = false; }
+  rerenderDocsForCloud();
 }
 
 async function loadCloudDocs(force) {
-  if (!cloudDocsKey()) return;
+  if (cloudDocs.ok === false) return;
   cloudDocs.busy = true;
   try {
     const res = await cloudDocsFetch('/docs/list', {}, 15000);
@@ -6227,7 +6267,7 @@ function rerenderDocsForCloud() {
 }
 
 async function uploadCloudDoc(file) {
-  if (!cloudDocsKey() || !file) return;
+  if (!file || cloudDocs.ok === false) return;
   if (file.size > 200 * 1024 * 1024) { toast('Dosya 200 MB sınırından büyük'); return; }
   cloudDocs.busy = true;
   cloudDocs.error = '';
