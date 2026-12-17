@@ -31,10 +31,28 @@ fly scale count 1 --yes
 `--ha=false` önemli: aksi hâlde Fly 2 makine açar (2 × $2.19/ay = $4.38, kredi sınırına çok yakın).
 `fly scale vm` mevcut makineyi yeni boyuta taşır; taşıma sırasında arşivlenmiş ölçekleme yapılır.
 
+## 2b. Belgeler (bulut) — DOCS_SECRET
+Belgeler için sunucu içinde FileBrowser v2.63.23 çalışır (yalnız 127.0.0.1, dışarı açık değil).
+Uygulamanın /docs uçlarını kullanabilmesi için bir gizli anahtar gerekir:
+
+```bash
+fly secrets set DOCS_SECRET="$(openssl rand -hex 24)" --app kanka-relay
+```
+
+Sonra bu anahtarı uygulamada aç: **Belgeler → Bulut → Bulut anahtarı** kutusuna yapıştır, Kaydet.
+(Uygulama anahtarı yalnız cihazda `localStorage`'da tutar; sunucuya başka yerde yazılmaz.)
+Dosya yükleme sınırı 200 MB'dir (`DOCS_MAX` ile değişir). Dosyalar `/data/docs/files`
+içinde Volume'da durur; Volume 1 GB'dir. Daha fazla alan için:
+`fly volumes extend <id> --size 10` (ücretli).
+
+Anahtar ayarlı değilse `/docs/health` → `{"ok":true,"docs":false}` döner; filebrowser başlamaz.
+
 ## 3. Kontrol
 ```bash
 curl -s https://kanka-relay.fly.dev/health
-# {"ok":true,"node":"kanka-relay-1","blobs":0,"lists":0,"lines":0}
+# {"ok":true,"node":"kanka-relay-1","push":false,"blobs":0,"lists":0,"lines":0}
+curl -s https://kanka-relay.fly.dev/docs/health
+# {"ok":true,"docs":true,"filebrowser":false}
 ```
 Ardından siteyi aç; giriş yap ve bir kişiye mesaj at. Kişi uygulamayı açıp
 kapatınca da mesajın "gelmiş" görünmesi gerekir (taşıyıcı kutu/hattı tutar).

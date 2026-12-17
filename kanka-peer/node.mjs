@@ -15,10 +15,11 @@
 // Düğüm hiçbir şeyi çözemez: blob'lar ve hatlar sahibinin anahtarıyla kilitlidir.
 // Depo: DATA_DIR=/data verilirse kayıtlar JSON dosyasına yazılır (Fly disk kalıcılığı).
 
-import { createServer } from 'node:http';
-import { createHash, timingSafeEqual, createSign } from 'node:crypto';
-import { readFileSync, writeFileSync, renameSync, mkdirSync, readdirSync } from 'node:fs';
+import { createServer, request as httpRequest } from 'node:http';
+import { createHash, timingSafeEqual, createSign, randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync, writeFileSync, renameSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
+import { spawn } from 'node:child_process';
 
 export const NODE_ID = 'kanka-relay-1';
 
@@ -177,6 +178,229 @@ export function createNode(options = {}) {
     });
     res.end(text);
   };
+
+  /* ---------- belgeler (FileBrowser köprüsü) ---------- */
+  const DOCS_SECRET = String(options.docsSecret ?? process.env.DOCS_SECRET ?? '');
+  const DOCS_DIR = options.docsDir || join(options.dir || process.env.DATA_DIR || '/data', 'docs', 'files');
+  const DOCS_PORT = Number(options.docsPort ?? process.env.DOCS_PORT ?? 5055);
+  const DOCS_MAX = Number(options.docsMax ?? process.env.DOCS_MAX ?? 200 * 1024 * 1024);
+  const SHARE_MAX = 120;
+  const shares = new Map(); // shareId -> { path, token, ts }
+  const sharesFile = join(DOCS_DIR, '..', 'shares.json');
+  try {
+    const saved = JSON.parse(readFileSync(sharesFile, 'utf8'));
+    if (saved && typeof saved === 'object') Object.entries(saved).forEach(([k, v]) => shares.set(k, v));
+  } catch { /* ilk açılış */ }
+  const saveShares = () => {
+    try { mkdirSync(join(DOCS_DIR, '..'), { recursive: true }); writeFileSync(sharesFile, JSON.stringify(Object.fromEntries(shares))); } catch { /* yok */ }
+  };
+  const sameSecret = (given) => {
+    if (!DOCS_SECRET || !given) return false;
+    const a = createHash('sha256').update(String(given)).digest();
+    const b = createHash('sha256').update(DOCS_SECRET).digest();
+    return timingSafeEqual(a, b);
+  };
+  const docsAuth = (req, url) => sameSecret(req.headers['x-docs-key'] || url.searchParams.get('key') || '');
+  let docsProc = null;
+  // FileBrowser kullanıcısı: ad "kanka". Parola rastgele üretilir ve yalnız bu
+  // işlem belleğinde tutulur (diske/sohbete yazılmaz). Kullanıcı yoksa CLI ile kurulur.
+  const docsPassword = randomBytes(24).toString('hex');
+  const docsBin = () => process.env.FILEBROWSER_BIN || '/app/filebrowser';
+  function startDocs() {
+    if (!DOCS_SECRET || docsProc || docsRestarting) return;
+    try { mkdirSync(DOCS_DIR, { recursive: true }); } catch { /* yok */ }
+    const dbDir = join(DOCS_DIR, '..');
+    mkdirSync(dbDir, { recursive: true });
+    try {
+      docsProc = spawn(docsBin(), [
+        '-d', join(dbDir, 'filebrowser.db'), '-r', DOCS_DIR,
+        '-a', '127.0.0.1', '-p', String(DOCS_PORT), '--disableExec=true', '--disableThumbnails=true',
+      ], { stdio: ['ignore', 'pipe', 'pipe'] });
+      docsProc.on('exit', () => { docsProc = null; });
+      docsProc.stderr.on('data', () => {});
+      docsProc.stdout.on('data', () => {});
+    } catch { docsProc = null; }
+  }
+  let docsToken = { value: '', at: 0 };
+  let docsRestarting = false;
+  function fbLogin() {
+    if (docsToken.value && Date.now() - docsToken.at < 45 * 60 * 1000) return Promise.resolve(docsToken.value);
+    const attempt = (password) => new Promise((resolve) => {
+      const body = JSON.stringify({ username: 'kanka', password });
+      const req = httpRequest({ host: '127.0.0.1', port: DOCS_PORT, path: '/api/login', method: 'POST',
+        headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } }, (res) => {
+        let data = '';
+        res.on('data', (c) => { data += c; });
+        res.on('end', () => {
+          if (res.statusCode !== 200) return resolve(null);
+          // FileBrowser /api/login gövdesi düz JWT metnidir (JSON değil).
+          const text = data.trim().replace(/^"|"$/g, '');
+          if (!text) return resolve('');
+          const token = text.startsWith('{') ? (JSON.parse(text).token || '') : text;
+          if (token) docsToken = { value: token, at: Date.now() };
+          resolve(token);
+        });
+      });
+      req.on('error', () => resolve(''));
+      req.end(body);
+    });
+    return attempt(docsPassword).then((token) => {
+      if (token || token === '') return token;
+      // Kullanıcı yok (ya da parola değişmiş): yerel CLI ile yeniden kur.
+      return new Promise((resolve) => {
+        const db = join(DOCS_DIR, '..', 'filebrowser.db');
+        try {
+          // Veritabanı FileBrowser açıkken kilitlidir: CLI'dan önce onu durdur,
+          // sonra bir sonraki istekte yeniden başlat.
+          docsRestarting = true;
+          try { if (docsProc) { docsProc.kill(); docsProc = null; } } catch { /* yok */ }
+          setTimeout(() => {
+            const finish = () => { docsToken = { value: '', at: 0 }; docsRestarting = false; setTimeout(() => resolve(''), 400); };
+            const add = spawn(docsBin(), ['users', 'add', 'kanka', docsPassword, '-d', db, '--scope', '.', '--perm.admin'], { stdio: 'ignore' });
+            add.on('exit', (code) => { if (code !== 0) docsToken = { value: '', at: 0 }; finish(); });
+            add.on('error', finish);
+          }, 600);
+        } catch { resolve(''); }
+      });
+    });
+  }
+  // FileBrowser'a istek: /api/... yolları, X-Auth belirteciyle.
+  function fbApi(method, apiPath, { headers = {}, body = null } = {}) {
+    return new Promise((resolve) => {
+      fbLogin().then((token) => {
+        if (!token) return resolve({ status: 503, head: {}, body: '' });
+        const req = httpRequest({ host: '127.0.0.1', port: DOCS_PORT, path: apiPath, method,
+          headers: { 'x-auth': token, ...headers } }, (res) => {
+          const chunks = [];
+          res.on('data', (c) => chunks.push(c));
+          res.on('end', () => resolve({ status: res.statusCode, head: res.headers, body: Buffer.concat(chunks).toString('utf8') }));
+        });
+        req.on('error', () => resolve({ status: 503, head: {}, body: '' }));
+        if (body) req.write(body);
+        req.end();
+      });
+    });
+  }
+  const docsSend = (res, status, data) => {
+    const text = JSON.stringify(data);
+    res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'content-length': Buffer.byteLength(text) });
+    res.end(text);
+  };
+  const docsStreamBody = (req, res) => new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > DOCS_MAX) { reject(Object.assign(new Error('too large'), { status: 413 })); req.destroy(); return; }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+  async function handleDocs(req, res, url, send) {
+    try {
+      if (req.method === 'GET' && (url.pathname === '/docs/health' || url.pathname === '/docs/health/')) {
+        return send(res, 200, { ok: true, docs: Boolean(DOCS_SECRET), filebrowser: Boolean(docsProc) });
+      }
+      if (req.method === 'POST' && (url.pathname === '/docs/check' || url.pathname === '/docs/check/')) {
+        return send(res, 200, { ok: docsAuth(req, url) });
+      }
+      if (!docsAuth(req, url)) return send(res, 403, { error: 'docs key' });
+      if (!DOCS_SECRET) return send(res, 503, { error: 'docs off' });
+      startDocs();
+      const rest = url.pathname.replace(/^\/docs\/?/, '');
+      if (rest === 'list' && req.method === 'GET') {
+        const out = await fbApi('GET', '/api/resources/');
+        if (out.status !== 200) return send(res, 503, { error: 'filebrowser' });
+        let data;
+        try { data = JSON.parse(out.body); } catch { return send(res, 503, { error: 'filebrowser' }); }
+        const items = (data.items || []).filter((it) => !it.isDir && it.name && !it.name.startsWith('.')).map((it) => ({
+          name: it.name, path: it.path, size: it.size, modified: it.modified, type: it.type, extension: it.extension,
+        }));
+        return send(res, 200, { items });
+      }
+      if (rest === 'upload' && req.method === 'PUT') {
+        const rawName = url.searchParams.get('name') || '';
+        const name = String(rawName).replace(/[\\/\\u0000-\\u001f]/g, '_').replace(/^\.+/, '_').trim().slice(0, 120);
+        if (!name) return send(res, 400, { error: 'bad name' });
+        const body = await docsStreamBody(req, res);
+        const out = await fbApi('POST', '/api/resources/' + encodeURIComponent(name), {
+          headers: { 'x-file-name': name, 'content-type': 'application/octet-stream', 'content-length': body.length },
+          body,
+        });
+        if (out.status !== 200 && out.status !== 201) return send(res, 503, { error: 'filebrowser' });
+        return send(res, 200, { ok: true, name });
+      }
+      if (rest === 'raw' && req.method === 'GET') {
+        const name = url.searchParams.get('name') || '';
+        if (!name || /[\\/]/.test(name)) return send(res, 400, { error: 'bad name' });
+        const token = await fbLogin();
+        const apiRes = await new Promise((resolve) => {
+          const r = httpRequest({ host: '127.0.0.1', port: DOCS_PORT, path: '/api/raw/' + encodeURIComponent(name), method: 'GET',
+            headers: { 'x-auth': token } }, (resp) => resolve(resp));
+          r.on('error', () => resolve(null));
+          r.end();
+        });
+        if (!apiRes || apiRes.statusCode !== 200) { if (apiRes) apiRes.resume(); return send(res, 404, { error: 'not found' }); }
+        res.writeHead(200, {
+          'content-type': apiRes.headers['content-type'] || 'application/octet-stream',
+          'content-length': apiRes.headers['content-length'] || undefined,
+          'cache-control': 'no-store',
+        });
+        if (req.headers.range && apiRes.headers['content-range']) res.setHeader('content-range', apiRes.headers['content-range']);
+        apiRes.pipe(res);
+        return;
+      }
+      if (rest === 'share' && req.method === 'POST') {
+        const data = await readBody(req);
+        const name = String(data.name || '');
+        if (!name || /[\\/]/.test(name)) return send(res, 400, { error: 'bad name' });
+        const out = await fbApi('POST', '/api/share/' + encodeURIComponent(name), { headers: { 'content-type': 'application/json' }, body: '{}' });
+        if (out.status !== 200) return send(res, 503, { error: 'share' });
+        let row;
+        try { row = JSON.parse(out.body); } catch { return send(res, 503, { error: 'share' }); }
+        if (!row.hash) return send(res, 503, { error: 'share' });
+        for (const [id, s] of shares) if (Date.now() - s.ts > 7 * 24 * 3600 * 1000) shares.delete(id);
+        if (shares.size >= SHARE_MAX) shares.delete(shares.keys().next().value);
+        const id = randomUUID().replace(/-/g, '').slice(0, 20);
+        const token = await fbLogin();
+        shares.set(id, { path: name, token, ts: Date.now() });
+        saveShares();
+        return send(res, 200, { ok: true, id, name });
+      }
+      if (rest === 'remove' && req.method === 'DELETE') {
+        const name = url.searchParams.get('name') || '';
+        if (!name || /[\\/]/.test(name)) return send(res, 400, { error: 'bad name' });
+        const out = await fbApi('DELETE', '/api/resources/' + encodeURIComponent(name));
+        if (out.status !== 200 && out.status !== 204) return send(res, 404, { error: 'not found' });
+        for (const [id, s] of shares) if (s.path === name) shares.delete(id);
+        saveShares();
+        return send(res, 200, { ok: true });
+      }
+      return send(res, 404, { error: 'not found' });
+    } catch (error) {
+      return send(res, error.status || 500, { error: 'docs', detail: String(error.message || error).slice(0, 120) });
+    }
+  }
+  async function handleShare(req, res, url, send, sharePath) {
+    try {
+      const id = String(sharePath || url.pathname).replace(/^\/f\//, '').split('/')[0];
+      const s = shares.get(id);
+      if (!s) return send(res, 404, { error: 'not found' });
+      const token = await fbLogin();
+      const apiRes = await new Promise((resolve) => {
+        const r = httpRequest({ host: '127.0.0.1', port: DOCS_PORT, path: '/api/raw/' + encodeURIComponent(s.path), method: 'GET',
+          headers: { 'x-auth': token } }, (resp) => resolve(resp));
+        r.on('error', () => resolve(null));
+        r.end();
+      });
+      if (!apiRes || apiRes.statusCode !== 200) { if (apiRes) apiRes.resume(); return send(res, 404, { error: 'not found' }); }
+      res.writeHead(200, { 'content-type': apiRes.headers['content-type'] || 'application/octet-stream', 'cache-control': 'no-store' });
+      apiRes.pipe(res);
+    } catch (error) {
+      return send(res, 404, { error: 'not found' });
+    }
+  }
 
   const readBody = (req) =>
     new Promise((resolve, reject) => {
@@ -382,6 +606,17 @@ export function createNode(options = {}) {
         return send(res, 200, row);
       }
 
+      /* ---------- belgeler: kendi sunucunda çalışan FileBrowser köprüsü ----------
+         FileBrowser yalnız 127.0.0.1'de dinler. Buraya gelen /docs istekleri
+         DOCS_SECRET (Fly gizli değişkeni) ile korunur. Dosyalar diskte:
+         /data/docs. Uygulama bu uçlarla resim, video, PDF ve ses yükler. */
+      if (path === '/docs' || path.startsWith('/docs/')) {
+        return await handleDocs(req, res, url, send);
+      }
+      if (path.startsWith('/f/') && req.method === 'GET') {
+        return await handleShare(req, res, url, send, path);
+      }
+
       return send(res, 404, { error: 'not found' });
     } catch (error) {
       return send(res, error.status || 500, { error: 'server', detail: String(error.message).slice(0, 120) });
@@ -394,6 +629,9 @@ export function createNode(options = {}) {
 export function startNode(port = Number(process.env.PORT) || 3000, options = {}) {
   const dir = options.dir || process.env.DATA_DIR || '';
   const node = createNode({ ...options, dir });
+  if (process.env.DOCS_SECRET) {
+    try { mkdirSync(join(dir || process.env.DATA_DIR || '/data', 'docs', 'files'), { recursive: true }); } catch { /* yok */ }
+  }
   node.server.listen(port, '0.0.0.0', () => {
     console.log(`kanka-relay ${node.nodeId} :${port}${dir ? ` data=${dir}` : ''}`);
   });

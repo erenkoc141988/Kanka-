@@ -280,6 +280,22 @@ const I18N = {
     'Kamera kapalı': 'Camera off',
     'Toplantı notları': 'Meeting notes',
     'Yeni belge': 'New document',
+    'Bulut': 'Cloud',
+    'Bulut dosyaları': 'Cloud files',
+    'Bulut anahtarı': 'Cloud key',
+    'Anahtar yok. Bulut sunucusuna DOCS_SECRET ekle.': 'No key. Add DOCS_SECRET to the cloud server.',
+    'Bulut anahtarı kaydedildi': 'Cloud key saved',
+    'Buluttan yükle': 'Upload to cloud',
+    'Dosya seç': 'Choose file',
+    'Bulutta dosya yok': 'No files in the cloud',
+    'Yükleniyor…': 'Uploading…',
+    'İndiriliyor…': 'Downloading…',
+    'Buluta yüklendi': 'Uploaded to the cloud',
+    'Buluta yüklenemedi': 'Could not upload to the cloud',
+    'Bulut bağlantısı yok': 'No cloud connection',
+    'Paylaş': 'Share',
+    'Bağlantı kopyalandı': 'Link copied',
+    'Kaldır': 'Remove',
     'Adsız belge': 'Untitled document',
     'az önce': 'just now',
     'az önce kaydedildi': 'saved just now',
@@ -595,6 +611,22 @@ const I18N = {
     'Kamera kapalı': 'Caméra désactivée',
     'Toplantı notları': 'Notes de réunion',
     'Yeni belge': 'Nouveau document',
+    'Bulut': 'Cloud',
+    'Bulut dosyaları': 'Fichiers cloud',
+    'Bulut anahtarı': 'Clé cloud',
+    'Anahtar yok. Bulut sunucusuna DOCS_SECRET ekle.': 'Pas de clé. Ajoute DOCS_SECRET au serveur cloud.',
+    'Bulut anahtarı kaydedildi': 'Clé cloud enregistrée',
+    'Buluttan yükle': 'Envoyer vers le cloud',
+    'Dosya seç': 'Choisir un fichier',
+    'Bulutta dosya yok': 'Aucun fichier dans le cloud',
+    'Yükleniyor…': 'Envoi…',
+    'İndiriliyor…': 'Téléchargement…',
+    'Buluta yüklendi': 'Envoyé vers le cloud',
+    'Buluta yüklenemedi': 'Échec de l’envoi',
+    'Bulut bağlantısı yok': 'Pas de connexion cloud',
+    'Paylaş': 'Partager',
+    'Bağlantı kopyalandı': 'Lien copié',
+    'Kaldır': 'Retirer',
     'Adsız belge': 'Document sans titre',
     'az önce': "à l'instant",
     'az önce kaydedildi': "enregistré à l'instant",
@@ -5991,6 +6023,272 @@ function renderDocs(friend) {
     editDoc(friend, doc.id);
   });
   box.append(add);
+  renderCloudDocs(box);
+}
+
+/* ---------- bulut dosyaları (Kanka sunucusundaki FileBrowser) ---------- */
+let cloudDocs = { files: [], busy: false };
+
+function cloudDocKey() {
+  return `kanka.docs.key.${state.me && state.me.name ? state.me.name : 'anon'}`;
+}
+function cloudDocsKey() {
+  try { return localStorage.getItem(cloudDocKey()) || ''; } catch (error) { return ''; }
+}
+function cloudDocsBase() {
+  const home = (window.KankaDht && window.KankaDht.home) ? window.KankaDht.home : 'https://kanka-relay.fly.dev';
+  return String(home || 'https://kanka-relay.fly.dev').replace(/\/+$/, '');
+}
+function cloudDocsFileIcon(name) {
+  const ext = String(name || '').toLowerCase().split('.').pop() || '';
+  if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'heic'].includes(ext)) return '🖼️';
+  if (['mp4', 'webm', 'mov', 'mkv', 'avi'].includes(ext)) return '🎬';
+  if (ext === 'pdf') return '📄';
+  if (['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac'].includes(ext)) return '🎵';
+  return '📎';
+}
+function cloudDocsSize(bytes) {
+  const n = Number(bytes) || 0;
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function renderCloudDocs(container) {
+  const box = document.createElement('div');
+  box.className = 'doc-cloud';
+  const head = document.createElement('div');
+  head.className = 'doc-cloud-head';
+  const title = document.createElement('strong');
+  title.textContent = '☁ Bulut';
+  const key = cloudDocsKey();
+  const badge = document.createElement('span');
+  badge.className = 'badge';
+  badge.textContent = key ? 'bağlı' : 'anahtar gerek';
+  head.append(title, badge);
+  box.append(head);
+
+  if (!key) {
+    const form = document.createElement('div');
+    form.className = 'doc-cloud-key';
+    const input = document.createElement('input');
+    input.type = 'password';
+    input.placeholder = 'Bulut anahtarı';
+    input.autocomplete = 'off';
+    input.value = cloudDocs.keyDraft || '';
+    const save = document.createElement('button');
+    save.type = 'button';
+    save.className = 'btn primary';
+    save.textContent = 'Kaydet';
+    save.addEventListener('click', () => {
+      const value = input.value.trim();
+      if (!value) return;
+      try { localStorage.setItem(cloudDocKey(), value); } catch (error) { /* yok */ }
+      cloudDocs.keyDraft = '';
+      toast('Bulut anahtarı kaydedildi');
+      const docs = $('#docs');
+      if (docs) renderDocs($('#doc-editor').dataset.friend || state.peerName);
+      cloudDocsCheck();
+    });
+    input.addEventListener('input', () => { cloudDocs.keyDraft = input.value; });
+    form.append(input, save);
+    box.append(form);
+    const hint = document.createElement('small');
+    hint.textContent = 'Anahtar sunucudaki DOCS_SECRET ile aynı olmalı.';
+    box.append(hint);
+    container.append(box);
+    return;
+  }
+
+  const bar = document.createElement('div');
+  bar.className = 'doc-cloud-bar';
+  const pick = document.createElement('input');
+  pick.type = 'file';
+  pick.hidden = true;
+  pick.accept = 'image/*,video/*,audio/*,application/pdf,*/*';
+  pick.addEventListener('change', () => {
+    const file = pick.files && pick.files[0];
+    pick.value = '';
+    if (file) uploadCloudDoc(file);
+  });
+  const upload = document.createElement('button');
+  upload.type = 'button';
+  upload.className = 'btn primary';
+  upload.textContent = 'Yükle';
+  upload.disabled = cloudDocs.busy;
+  upload.addEventListener('click', () => pick.click());
+  const refresh = document.createElement('button');
+  refresh.type = 'button';
+  refresh.className = 'btn ghost';
+  refresh.textContent = 'Yenile';
+  refresh.disabled = cloudDocs.busy;
+  refresh.addEventListener('click', () => loadCloudDocs(true));
+  bar.append(pick, upload, refresh);
+  box.append(bar);
+
+  if (cloudDocs.error) {
+    const err = document.createElement('small');
+    err.className = 'doc-cloud-err';
+    err.textContent = cloudDocs.error;
+    box.append(err);
+  }
+  if (!cloudDocs.files.length) {
+    const empty = document.createElement('small');
+    empty.textContent = cloudDocs.busy ? 'Yükleniyor…' : 'Bulutta dosya yok';
+    box.append(empty);
+  }
+  cloudDocs.files.forEach((file) => {
+    const row = document.createElement('div');
+    row.className = 'doc-card doc-cloud-row';
+    const ico = document.createElement('div');
+    ico.className = 'ico';
+    ico.textContent = cloudDocsFileIcon(file.name);
+    const grow = document.createElement('div');
+    grow.className = 'grow';
+    const name = document.createElement('strong');
+    name.textContent = file.name;
+    const meta = document.createElement('small');
+    meta.textContent = cloudDocsSize(file.size);
+    grow.append(name, meta);
+    grow.addEventListener('click', () => openCloudDoc(file.name));
+    const actions = document.createElement('div');
+    actions.className = 'doc-cloud-actions';
+    const share = document.createElement('button');
+    share.type = 'button';
+    share.className = 'btn ghost';
+    share.textContent = 'Paylaş';
+    share.addEventListener('click', () => shareCloudDoc(file.name));
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'btn ghost';
+    remove.textContent = 'Kaldır';
+    remove.addEventListener('click', () => removeCloudDoc(file.name));
+    actions.append(share, remove);
+    row.append(ico, grow, actions);
+    box.append(row);
+  });
+  container.append(box);
+}
+
+async function cloudDocsFetch(path, options = {}, timeout = 30000) {
+  const key = cloudDocsKey();
+  if (!key) throw new Error('no key');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  try {
+    const headers = { ...(options.headers || {}), 'x-docs-key': key };
+    return await fetch(cloudDocsBase() + path, { ...options, headers, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function cloudDocsCheck() {
+  if (!cloudDocsKey()) return;
+  try {
+    const res = await cloudDocsFetch('/docs/check', { method: 'POST' }, 8000);
+    const data = await res.json().catch(() => ({}));
+    cloudDocs.ok = Boolean(data && data.ok);
+  } catch (error) { cloudDocs.ok = false; }
+}
+
+async function loadCloudDocs(force) {
+  if (!cloudDocsKey()) return;
+  cloudDocs.busy = true;
+  try {
+    const res = await cloudDocsFetch('/docs/list', {}, 15000);
+    if (res.status === 403) {
+      cloudDocs.error = 'Anahtar yanlış';
+      cloudDocs.files = [];
+    } else if (res.status === 503) {
+      cloudDocs.error = 'Bulut sunucusu kapalı';
+      cloudDocs.files = [];
+    } else if (!res.ok) {
+      cloudDocs.error = 'Bulut bağlantısı yok';
+      cloudDocs.files = [];
+    } else {
+      const data = await res.json();
+      cloudDocs.files = Array.isArray(data.items) ? data.items : [];
+      cloudDocs.error = '';
+    }
+  } catch (error) {
+    cloudDocs.error = 'Bulut bağlantısı yok';
+  } finally {
+    cloudDocs.busy = false;
+    const docs = $('#docs');
+    if (docs && !docs.hidden && ($('#doc-editor').dataset.friend || state.peerName)) renderDocs($('#doc-editor').dataset.friend || state.peerName);
+  }
+}
+
+function rerenderDocsForCloud() {
+  const docs = $('#docs');
+  const friend = $('#doc-editor').dataset.friend || state.peerName;
+  if (docs && !docs.hidden && friend) renderDocs(friend);
+}
+
+async function uploadCloudDoc(file) {
+  if (!cloudDocsKey() || !file) return;
+  if (file.size > 200 * 1024 * 1024) { toast('Dosya 200 MB sınırından büyük'); return; }
+  cloudDocs.busy = true;
+  cloudDocs.error = '';
+  rerenderDocsForCloud();
+  try {
+    const res = await cloudDocsFetch('/docs/upload?name=' + encodeURIComponent(file.name), {
+      method: 'PUT', headers: { 'content-type': 'application/octet-stream' }, body: file,
+    }, 180000);
+    if (!res.ok) throw new Error('upload ' + res.status);
+    toast('Buluta yüklendi');
+    await loadCloudDocs(true);
+  } catch (error) {
+    cloudDocs.busy = false;
+    toast(/no key/.test(String(error.message)) ? 'Anahtar yok' : 'Buluta yüklenemedi');
+    rerenderDocsForCloud();
+  }
+}
+
+async function openCloudDoc(name) {
+  try {
+    const res = await cloudDocsFetch('/docs/raw?name=' + encodeURIComponent(name), {}, 60000);
+    if (!res.ok) { toast('Bulut bağlantısı yok'); return; }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const win = window.open(url, '_blank');
+    if (!win) {
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      document.body.append(a);
+      a.click();
+      a.remove();
+    }
+    setTimeout(() => URL.revokeObjectURL(url), 120000);
+  } catch (error) {
+    toast('Bulut bağlantısı yok');
+  }
+}
+
+async function shareCloudDoc(name) {
+  try {
+    const res = await cloudDocsFetch('/docs/share', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) }, 20000);
+    if (!res.ok) { toast('Bulut bağlantısı yok'); return; }
+    const data = await res.json();
+    if (!data.id) { toast('Bulut bağlantısı yok'); return; }
+    const link = cloudDocsBase() + '/f/' + data.id;
+    try { await navigator.clipboard.writeText(link); toast('Bağlantı kopyalandı'); } catch (error) { toast(link); }
+  } catch (error) {
+    toast('Bulut bağlantısı yok');
+  }
+}
+
+async function removeCloudDoc(name) {
+  if (!window.confirm(`"${name}" buluttan silinsin mi?`)) return;
+  try {
+    const res = await cloudDocsFetch('/docs/remove?name=' + encodeURIComponent(name), { method: 'DELETE' }, 20000);
+    if (!res.ok) { toast('Bulut bağlantısı yok'); return; }
+    await loadCloudDocs(true);
+  } catch (error) {
+    toast('Bulut bağlantısı yok');
+  }
 }
 
 function editDoc(friend, id) {
@@ -7018,6 +7316,9 @@ function bindAppEvents() {
         if (state.peerName) renderFeed(state.peerName);
       } else {
         clearFeedMedia();
+      }
+      if (panel === 'docs') {
+        cloudDocsCheck().then(() => loadCloudDocs(true));
       }
       if (panel === 'chat' && state.peerName) {
         markChatRead(state.peerName);
