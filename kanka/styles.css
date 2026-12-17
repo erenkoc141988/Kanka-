@@ -975,6 +975,21 @@ button {
 }
 .doc-editor textarea:focus { border-color: var(--accent); }
 .doc-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.doc-cloud { display: grid; gap: 8px; margin-top: 6px; padding-top: 14px; border-top: 1px dashed var(--border); }
+.doc-cloud-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+.doc-cloud-head strong { font-size: 14px; }
+.doc-cloud-key, .doc-cloud-bar { display: flex; gap: 8px; align-items: center; }
+.doc-cloud-key input {
+  flex: 1; min-width: 0; padding: 10px 12px; border-radius: 12px;
+  border: 1px solid var(--border); background: var(--surface); color: inherit; font: inherit;
+}
+.doc-cloud > small { color: var(--muted); font-size: 11.5px; }
+.doc-cloud-err { color: var(--danger); }
+.doc-cloud-row { cursor: default; }
+.doc-cloud-row .grow { cursor: pointer; }
+.doc-cloud-row strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-cloud-actions { display: flex; gap: 4px; flex: none; }
+.doc-cloud-actions .btn { padding: 5px 9px; font-size: 11px; }
 
 /* izinler */
 .perms {
@@ -2311,3 +2326,15 @@ button {
   border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer;
 }
 .known-chip:hover { background: var(--accent-soft); border-color: var(--accent); }
+
+/* Bulut dosya önizleme (resim, video, ses, pdf, metin) */
+.doc-preview { position: fixed; inset: 0; z-index: 200; background: rgba(6, 24, 22, .72); display: flex; align-items: center; justify-content: center; padding: 12px; }
+.doc-preview-sheet { background: var(--surface, #fff); color: var(--text, #0d2624); border-radius: 14px; width: min(920px, 100%); max-height: 92vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 18px 50px rgba(0, 0, 0, .35); }
+.doc-preview-bar { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border, #e2ecea); }
+.doc-preview-bar strong { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.doc-preview-bar .btn { text-decoration: none; }
+.doc-preview-body { padding: 12px; overflow: auto; display: flex; align-items: center; justify-content: center; min-height: 180px; }
+.doc-preview-body img, .doc-preview-body video { max-width: 100%; max-height: 74vh; border-radius: 10px; display: block; }
+.doc-preview-body audio { width: 100%; }
+.doc-preview-body iframe { width: 100%; height: 72vh; border: 0; border-radius: 10px; background: #fff; }
+.doc-preview-body pre { width: 100%; margin: 0; white-space: pre-wrap; word-break: break-word; font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; max-height: 72vh; overflow: auto; }
