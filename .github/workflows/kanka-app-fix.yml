@@ -1,0 +1,54 @@
+name: Kanka app.js fix
+
+# kanka/.b64/00 + kanka/.b64/p00..p45 -> kanka/app.js
+
+on:
+  push:
+    paths:
+      - 'kanka/.b64/**'
+      - '.github/workflows/kanka-app-fix.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: app.js dosyasini yaz ve dogrula
+        run: |
+          node - <<'NODE'
+          const fs = require('fs');
+          const zlib = require('zlib');
+          const crypto = require('crypto');
+          const path = require('path');
+          const dir = 'kanka/.b64';
+          const head = fs.readFileSync(path.join(dir, '00'));
+          const parts = [];
+          for (let i = 0; i < 46; i++) {
+            parts.push(fs.readFileSync(path.join(dir, 'p' + String(i).padStart(2, '0'))));
+          }
+          const gz = Buffer.concat([head, ...parts]);
+          console.log('gzip boyut', gz.length);
+          if (gz.length !== 75263) throw new Error('gzip boyut uyusmuyor: ' + gz.length);
+          const app = zlib.gunzipSync(gz);
+          const sha = crypto.createHash('sha256').update(app).digest('hex');
+          const expected = 'c695a2ab5026c9c74c8ce536ec5aa5b6c3a63252700087b6d599b46308523145';
+          if (sha !== expected) throw new Error('sha256 uyusmuyor: ' + sha);
+          if (app.length !== 298517) throw new Error('boyut uyusmuyor: ' + app.length);
+          if (app.indexOf('renderRequests') < 0) throw new Error('renderRequests yok');
+          fs.writeFileSync('kanka/app.js', app);
+          console.log('yazildi', app.length, sha);
+          NODE
+
+      - name: Temizlik ve commit
+        run: |
+          rm -rf kanka/.b64 kanka/.push
+          git config user.name "kanka-bot"
+          git config user.email "kanka-bot@users.noreply.github.com"
+          git add -A kanka/app.js kanka/.b64 kanka/.push
+          git commit -m "fix: app.js duzeltildi (arkadaslik istegi kabul edilmeden kisilere eklenmesin)" || true
+          git push
