@@ -16,10 +16,10 @@
 // Depo: DATA_DIR=/data verilirse kayıtlar JSON dosyasına yazılır (Fly disk kalıcılığı).
 
 import { createServer, request as httpRequest } from 'node:http';
-import { createHash, timingSafeEqual, createSign, randomBytes, randomUUID } from 'node:crypto';
-import { readFileSync, writeFileSync, renameSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'node:fs';
+import { createHash, timingSafeEqual, createSign, createVerify, createPublicKey, randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync, existsSync, writeFileSync, renameSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 
 export const NODE_ID = 'kanka-relay-1';
 
@@ -155,6 +155,7 @@ export function createNode(options = {}) {
   const store = options.store || (disk ? disk.map : new Map());
   const persist = disk ? disk.save : () => {};
   const persistNow = disk ? disk.flush : () => {};
+  const entries = () => (typeof store.entries === 'function' ? [...store.entries()] : Object.entries(store));
   const dirNames = disk ? disk.names() : {};
   const putDirName = disk ? disk.putDir : (name, row) => { dirNames[name] = row.id; };
   const maxBody = options.maxBody || 2_500_000;
@@ -164,8 +165,8 @@ export function createNode(options = {}) {
   // Site başka adreste (ör. GitHub Pages) olabilir; tarayıcı erişimi için CORS.
   const CORS = {
     'access-control-allow-origin': '*',
-    'access-control-allow-methods': 'GET, PUT, POST, OPTIONS',
-    'access-control-allow-headers': 'content-type',
+    'access-control-allow-methods': 'GET, PUT, POST, DELETE, OPTIONS',
+    'access-control-allow-headers': 'content-type, x-docs-key, x-kanka-entity, x-kanka-ts, x-kanka-sig',
     'access-control-max-age': '86400',
   };
   const send = (res, status, data) => {
@@ -200,17 +201,56 @@ export function createNode(options = {}) {
     const b = createHash('sha256').update(DOCS_SECRET).digest();
     return timingSafeEqual(a, b);
   };
-  const docsAuth = (req, url) => sameSecret(req.headers['x-docs-key'] || url.searchParams.get('key') || '');
+  const DOCS_URL = /^\/docs\/[a-z]+$/;
+  const DOCS_TS = 120 * 1000;
+  // İstek, kullanıcı adı adına kayıtlı açık anahtarla (ECDSA P-256) imzalanır. Açık anahtar
+  // /list ilk yazımında K:<entity> altına yazılır (entity = kanka.dir.v2|<ad> özeti).
+  // Sunucu tek uygulama içindir; kasa kaydı yoksa doğrulama tek K kaydıyla yapılır.
+  const docsAuth = async (req, url) => {
+    if (sameSecret(req.headers['x-docs-key'] || url.searchParams.get('key') || '')) return true;
+    const name = String(req.headers['x-kanka-entity'] || '');
+    const ts = Number(req.headers['x-kanka-ts'] || 0);
+    const sig = String(req.headers['x-kanka-sig'] || '');
+    if (!name || !ts || !sig || !DOCS_URL.test(url.pathname)) return false;
+    if (Math.abs(Date.now() - ts) > DOCS_TS) return false;
+    const entId = sha256('kanka.dir.v2|' + name);
+    const rows = entries();
+    const dirRow = rows.find(([k]) => k === 'D:' + entId);
+    const dirId = dirRow && dirRow[1] && typeof dirRow[1].id === 'string' && dirRow[1].id.length === 64 ? dirRow[1].id : '';
+    let owner = dirId ? rows.find(([k]) => k === 'K:' + dirId) : null;
+    if (!owner) {
+      const ks = rows.filter(([k, v]) => k[0] === 'K' && v && v.pub && v.pub.x && v.pub.y);
+      if (ks.length === 1) owner = ks[0];
+    }
+    if (!owner || !owner[1] || !owner[1].pub) return false;
+    const pub = owner[1].pub;
+    const px = String(pub.x || ''), py = String(pub.y || '');
+    if (px.length < 40 || py.length < 40) return false;
+    const text = 'kanka-docs|' + req.method + '|' + url.pathname + url.search + '|' + ts;
+    try {
+      const keyObj = createPublicKey({ key: { kty: 'EC', crv: 'P-256', x: px, y: py }, format: 'jwk' });
+      const verifier = createVerify('SHA256');
+      verifier.update(text);
+      return verifier.verify({ key: keyObj, dsaEncoding: 'ieee-p1363' }, Buffer.from(sig, 'base64'));
+    } catch (e) { return false; }
+  };
+
   let docsProc = null;
   // FileBrowser kullanıcısı: ad "kanka". Parola rastgele üretilir ve yalnız bu
   // işlem belleğinde tutulur (diske/sohbete yazılmaz). Kullanıcı yoksa CLI ile kurulur.
   const docsPassword = randomBytes(24).toString('hex');
   const docsBin = () => process.env.FILEBROWSER_BIN || '/app/filebrowser';
   function startDocs() {
-    if (!DOCS_SECRET || docsProc || docsRestarting) return;
+    if (docsProc || docsRestarting) return;
     try { mkdirSync(DOCS_DIR, { recursive: true }); } catch { /* yok */ }
     const dbDir = join(DOCS_DIR, '..');
     mkdirSync(dbDir, { recursive: true });
+    // İlk açılışta veritabanı yoksa FileBrowser 'users add' komutu sessizce düşer:
+    // önce config init ile şemayı kur. (Sunucu açıkken SQLite kilitli olduğundan önce yapılır.)
+    const dbFile = join(dbDir, 'filebrowser.db');
+    if (!existsSync(dbFile)) {
+      try { execFileSync(docsBin(), ['-d', dbFile, 'config', 'init'], { stdio: 'ignore', timeout: 8000 }); } catch { /* sunucu oluşturur */ }
+    }
     try {
       docsProc = spawn(docsBin(), [
         '-d', join(dbDir, 'filebrowser.db'), '-r', DOCS_DIR,
@@ -227,11 +267,13 @@ export function createNode(options = {}) {
     if (docsToken.value && Date.now() - docsToken.at < 45 * 60 * 1000) return Promise.resolve(docsToken.value);
     const attempt = (password) => new Promise((resolve) => {
       const body = JSON.stringify({ username: 'kanka', password });
+      let done = false;
       const req = httpRequest({ host: '127.0.0.1', port: DOCS_PORT, path: '/api/login', method: 'POST',
         headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) } }, (res) => {
         let data = '';
         res.on('data', (c) => { data += c; });
         res.on('end', () => {
+          done = true;
           if (res.statusCode !== 200) return resolve(null);
           // FileBrowser /api/login gövdesi düz JWT metnidir (JSON değil).
           const text = data.trim().replace(/^"|"$/g, '');
@@ -241,7 +283,7 @@ export function createNode(options = {}) {
           resolve(token);
         });
       });
-      req.on('error', () => resolve(''));
+      req.on('error', () => { if (!done) resolve(''); });
       req.end(body);
     });
     return attempt(docsPassword).then((token) => {
@@ -300,13 +342,12 @@ export function createNode(options = {}) {
   async function handleDocs(req, res, url, send) {
     try {
       if (req.method === 'GET' && (url.pathname === '/docs/health' || url.pathname === '/docs/health/')) {
-        return send(res, 200, { ok: true, docs: Boolean(DOCS_SECRET), filebrowser: Boolean(docsProc) });
+        return send(res, 200, { ok: true, docs: Boolean(DOCS_SECRET) || Boolean(docsProc), legacy: Boolean(DOCS_SECRET), filebrowser: Boolean(docsProc) });
       }
       if (req.method === 'POST' && (url.pathname === '/docs/check' || url.pathname === '/docs/check/')) {
-        return send(res, 200, { ok: docsAuth(req, url) });
+        return send(res, 200, { ok: await docsAuth(req, url), legacy: Boolean(DOCS_SECRET) });
       }
-      if (!docsAuth(req, url)) return send(res, 403, { error: 'docs key' });
-      if (!DOCS_SECRET) return send(res, 503, { error: 'docs off' });
+      if (!(await docsAuth(req, url))) return send(res, 403, { error: 'docs key' });
       startDocs();
       const rest = url.pathname.replace(/^\/docs\/?/, '');
       if (rest === 'list' && req.method === 'GET') {
@@ -382,6 +423,7 @@ export function createNode(options = {}) {
       return send(res, error.status || 500, { error: 'docs', detail: String(error.message || error).slice(0, 120) });
     }
   }
+  async function handleDocs2(req, res, url, send) { return handleDocs(req, res, url, send); }
   async function handleShare(req, res, url, send, sharePath) {
     try {
       const id = String(sharePath || url.pathname).replace(/^\/f\//, '').split('/')[0];
@@ -586,7 +628,7 @@ export function createNode(options = {}) {
         persist();
         // Adla arama: ad, değerin şifreli zarfı içinde taşınır; uygulama gönderir.
         const name = typeof data.name === 'string' ? data.name.trim() : '';
-        if (name && /^[A-Za-z0-9_.-]{1,64}$/.test(name)) putDirName(name, { name, id: data.id, ts: row.ts });
+        if (name && /^[A-Za-z0-9_.-]{1,64}$/.test(name)) putDirName(name, { name, id: data.id, ts: row.ts, pub: data.value, value: text });
         // Telefonun bildirim adresi (FCM token): ad -> token. Şifreli değildir,
         // yalnız bildirim göndermek için kullanılır (içerik taşımaz).
         if (name && typeof data.token === 'string' && /^[A-Za-z0-9_:.-]{20,4096}$/.test(data.token)) {
@@ -608,7 +650,8 @@ export function createNode(options = {}) {
 
       /* ---------- belgeler: kendi sunucunda çalışan FileBrowser köprüsü ----------
          FileBrowser yalnız 127.0.0.1'de dinler. Buraya gelen /docs istekleri
-         DOCS_SECRET (Fly gizli değişkeni) ile korunur. Dosyalar diskte:
+         uygulama imzasıyla (x-kanka-entity, x-kanka-ts, x-kanka-sig) ya da eski
+         DOCS_SECRET anahtarıyla (x-docs-key) açılır. Dosyalar diskte:
          /data/docs. Uygulama bu uçlarla resim, video, PDF ve ses yükler. */
       if (path === '/docs' || path.startsWith('/docs/')) {
         return await handleDocs(req, res, url, send);
@@ -629,9 +672,7 @@ export function createNode(options = {}) {
 export function startNode(port = Number(process.env.PORT) || 3000, options = {}) {
   const dir = options.dir || process.env.DATA_DIR || '';
   const node = createNode({ ...options, dir });
-  if (process.env.DOCS_SECRET) {
-    try { mkdirSync(join(dir || process.env.DATA_DIR || '/data', 'docs', 'files'), { recursive: true }); } catch { /* yok */ }
-  }
+  try { mkdirSync(join(dir || process.env.DATA_DIR || '/data', 'docs', 'files'), { recursive: true }); } catch { /* yok */ }
   node.server.listen(port, '0.0.0.0', () => {
     console.log(`kanka-relay ${node.nodeId} :${port}${dir ? ` data=${dir}` : ''}`);
   });
